@@ -115,6 +115,25 @@ func SearchMode(s storage.Settings) string {
 	return SearchModeDynamic
 }
 
+// KeySearchTabSuggest — выбирать подсказку на вкладке «Поиск» клавишей Tab:
+// «1» (по умолчанию) или «0».
+const KeySearchTabSuggest = "search.tab_suggest"
+
+// SearchTabSuggest — перехватывать ли Tab в поле поиска для выбора подсказки;
+// отсутствующее или неизвестное значение — включено.
+func SearchTabSuggest(s storage.Settings) bool {
+	return s.String(KeySearchTabSuggest, "1") != "0"
+}
+
+// SetSearchTabSuggest сохраняет настройку выбора подсказки клавишей Tab.
+func SetSearchTabSuggest(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeySearchTabSuggest, v)
+}
+
 // Режим кнопки «Случайное».
 const (
 	KeyRandomMode = "random.mode"

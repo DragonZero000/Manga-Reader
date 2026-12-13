@@ -42,7 +42,7 @@ func newSortLibrary(t *testing.T, st storage.Settings) (*Library, *app.Services)
 	t.Helper()
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
-	l := NewLibrary(svc, NewGridMetrics(svc.Settings), func(string) {}, &GalleryActions{Open: func(model.Gallery) {}}, nil)
+	l := quiet(NewLibrary(svc, NewGridMetrics(svc.Settings), func(string) {}, &GalleryActions{Open: func(model.Gallery) {}}, nil))
 	a.NewWindow("t").SetContent(l.Content())
 	return l, svc
 }
@@ -132,7 +132,7 @@ func TestSortDoesNotMutateScanResult(t *testing.T) {
 func TestSortScrollsToTop(t *testing.T) {
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, storage.NewMemSettings())
-	l := NewLibrary(svc, NewGridMetrics(svc.Settings), func(string) {}, &GalleryActions{Open: func(model.Gallery) {}}, nil)
+	l := quiet(NewLibrary(svc, NewGridMetrics(svc.Settings), func(string) {}, &GalleryActions{Open: func(model.Gallery) {}}, nil))
 	w := a.NewWindow("t")
 	w.SetContent(l.Content())
 	w.Resize(fyne.NewSize(400, 300))
@@ -158,11 +158,11 @@ func TestSortScrollsToTop(t *testing.T) {
 func TestSearchSortWithoutRequery(t *testing.T) {
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), search.NewMemIndex(), storage.NewMemSettings())
-	s := NewSearch(svc, NewGridMetrics(svc.Settings), &GalleryActions{Open: func(model.Gallery) {}})
+	s := quietSearch(NewSearch(svc, NewGridMetrics(svc.Settings), &GalleryActions{Open: func(model.Gallery) {}}))
 	a.NewWindow("t").SetContent(s.Content())
 
 	s.Sort().Select(search.FieldPages) // страницы ↓ до выдачи
-	s.apply(sortGalleries(), 3, nil)
+	s.apply(sortGalleries(), 3, nil, nil)
 	wantOrder(t, "новая выдача", s.Results(), "g1.zip", "g3.zip", "g2.zip")
 
 	s.Sort().Select(search.FieldSize)
@@ -179,9 +179,9 @@ func TestSearchSortWithoutRequery(t *testing.T) {
 func TestSortTabsIndependentAndStartChange(t *testing.T) {
 	st := storage.NewMemSettings()
 	l, svc := newSortLibrary(t, st)
-	s := NewSearch(svc, NewGridMetrics(svc.Settings), &GalleryActions{Open: func(model.Gallery) {}})
+	s := quietSearch(NewSearch(svc, NewGridMetrics(svc.Settings), &GalleryActions{Open: func(model.Gallery) {}}))
 	l.applyScan(library.ScanResult{Galleries: sortGalleries()}, nil)
-	s.apply(sortGalleries(), 3, nil)
+	s.apply(sortGalleries(), 3, nil, nil)
 
 	l.Sort().Select(search.FieldTitle)
 	if s.Sort().Sort() != search.DefaultSort || s.Sort().Highlighted() {

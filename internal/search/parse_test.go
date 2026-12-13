@@ -92,6 +92,36 @@ func TestParseTagScopes(t *testing.T) {
 	}
 }
 
+func TestParseExcludes(t *testing.T) {
+	cases := []struct {
+		in      string
+		terms   []string
+		exepts  []string
+		filters int
+	}{
+		{"english -school", []string{"english"}, []string{"school"}, 0},
+		{`-"english name" tag`, []string{"tag"}, []string{"english name"}, 0},
+		{"-Ёлка", nil, []string{"елка"}, 0},
+		{`-""  x`, []string{"x"}, nil, 0},
+		{"english -school -magic pages:>20", []string{"english"}, []string{"school", "magic"}, 1},
+		{"-", []string{"-"}, nil, 0}, // одиночный «-» — обычное слово
+		{"-tag:yuri -school", nil, []string{"school"}, 1},
+		{"-missing:meta -school", nil, []string{"school"}, 1},
+	}
+	for _, c := range cases {
+		q := mustParse(t, c.in)
+		if !reflect.DeepEqual(q.Terms, c.terms) {
+			t.Errorf("Parse(%q).Terms = %q, want %q", c.in, q.Terms, c.terms)
+		}
+		if !reflect.DeepEqual(q.ExcludeTerms, c.exepts) {
+			t.Errorf("Parse(%q).ExcludeTerms = %q, want %q", c.in, q.ExcludeTerms, c.exepts)
+		}
+		if len(q.Filters) != c.filters {
+			t.Errorf("Parse(%q): фильтров %d, want %d", c.in, len(q.Filters), c.filters)
+		}
+	}
+}
+
 func TestParseCombined(t *testing.T) {
 	q := mustParse(t, "school pages:>20 language:japanese")
 	if !reflect.DeepEqual(q.Terms, []string{"school"}) || len(q.Filters) != 2 {
@@ -155,7 +185,6 @@ func TestParseDates(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	cases := map[string]ReasonCode{
-		"-school":             ReasonNegationTagsOnly,
 		"-pages:>2":           ReasonNegationTagsOnly,
 		"pages:>много":        ReasonNotNumber,
 		"pages:":              ReasonNoValue,

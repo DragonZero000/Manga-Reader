@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"mangareader/internal/model"
 	"mangareader/internal/search"
 	"mangareader/internal/storage"
+	"mangareader/internal/thumbs"
 	"mangareader/internal/ui/screens"
 )
 
@@ -76,7 +78,11 @@ func newDeleteShell(t *testing.T) *deleteEnv {
 	if _, err := src.Scan(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	e.s = NewShell(a, app.NewForTest(src, idx, storage.NewMemSettings()))
+	svc := app.NewForTest(src, idx, storage.NewMemSettings())
+	// обложки не открывают архивы: удаление файла не конкурирует с фоновой
+	// загрузкой миниатюр (под -race она успевает удержать файл)
+	svc.Thumbs = thumbs.New(func(model.Key, string) (io.ReadCloser, error) { return nil, os.ErrNotExist }, 1<<20, 1)
+	e.s = NewShell(a, svc)
 	q := make(chan func(), 4096)
 	do := func(f func()) { q <- f }
 	e.s.do = do

@@ -26,6 +26,7 @@ type galleryCard struct {
 	bg    *canvas.Rectangle
 	icon  *widget.Icon // заглушка на время загрузки или значок ошибки
 	title *widget.Label
+	rich  *widget.RichText // подсветка совпадений (экран поиска)
 	menu  *MenuButton
 
 	// id — позиция галереи карточки в сетке; галерея берётся из сетки в
@@ -63,6 +64,10 @@ func newGalleryCard(m *GridMetrics) *galleryCard {
 	c.title.Wrapping = fyne.TextWrapWord
 	c.title.Truncation = fyne.TextTruncateEllipsis
 	c.title.Alignment = fyne.TextAlignCenter
+	c.rich = widget.NewRichText()
+	c.rich.Wrapping = fyne.TextWrapWord
+	c.rich.Truncation = fyne.TextTruncateEllipsis
+	c.rich.Hide()
 	// две строки текста: высота строки × 2 + внутренние отступы надписи
 	titleHeight := c.title.MinSize().Height*2 - theme.InnerPadding()
 
@@ -74,7 +79,7 @@ func newGalleryCard(m *GridMetrics) *galleryCard {
 	iconBox := container.NewCenter(container.New(layout.NewGridWrapLayout(fyne.NewSquareSize(48)), c.icon))
 	corner := container.New(topRightLayout{}, c.menu)
 	c.content = container.New(&cardLayout{metrics: m, titleHeight: titleHeight},
-		container.NewStack(c.bg, iconBox, c.slot, corner), c.title)
+		container.NewStack(c.bg, iconBox, c.slot, corner), container.NewStack(c.title, c.rich))
 	c.ExtendBaseWidget(c)
 	return c
 }
@@ -125,6 +130,25 @@ func (c *galleryCard) setTitle(text string) {
 	if c.title.Text != text {
 		c.title.SetText(text)
 	}
+}
+
+// setHighlight показывает название с подсвеченными совпадениями; без
+// совпадений — обычную надпись. Сбрасывается при переиспользовании карточки.
+func (c *galleryCard) setHighlight(title string, terms []string) {
+	segs := highlightSegments(title, terms)
+	if len(segs) == 0 {
+		if c.rich.Visible() {
+			c.rich.Hide()
+		}
+		if !c.title.Visible() {
+			c.title.Show()
+		}
+		return
+	}
+	c.rich.Segments = segs
+	c.rich.Refresh()
+	c.rich.Show()
+	c.title.Hide()
 }
 
 // showLoading показывает заглушку до загрузки обложки.

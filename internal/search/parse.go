@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"mangareader/internal/model"
 )
@@ -43,46 +42,43 @@ var queryFields = map[string]fieldParser{
 }
 
 // Parse разбирает строку запроса: слова и фразы в кавычках ищутся как часть
-// слова во всех полях, элементы «поле:значение» становятся фильтрами.
+// слова во всех полях, элементы «поле:значение» становятся фильтрами,
+// свободные слова и фразы с ведущим «-» — отрицательными терминами.
 // Все условия объединяются «И».
 func Parse(s string) (Query, error) {
 	q := NewQuery()
 	q.Text = s
 	var filterTokens []string // фрагмент запроса для каждого фильтра
-	for _, tok := range tokenize(s) {
-		neg := strings.HasPrefix(tok, "-") && len(tok) > 1
-		body := tok
-		if neg {
-			body = tok[1:]
-		}
-		name, value, isField := splitField(body)
+	for _, tok := range Lex(s) {
+		name, value, isField := splitField(tok.Body)
 		if !isField {
-			if neg {
-				return Query{}, &ParseError{tok, Reason{Code: ReasonNegationTagsOnly}}
-			}
-			if w := Normalize(strings.TrimSpace(unquote(body))); w != "" {
-				q.Terms = append(q.Terms, w)
+			if w := tok.Term(); w != "" {
+				if tok.FreeNegative() {
+					q.ExcludeTerms = append(q.ExcludeTerms, w)
+				} else {
+					q.Terms = append(q.Terms, w)
+				}
 			}
 			continue
 		}
 		fp := queryFields[name]
-		if neg && !fp.isTag && fp.field != FieldMissing {
-			return Query{}, &ParseError{tok, Reason{Code: ReasonNegationTagsOnly}}
+		if tok.Negative && !fp.isTag && fp.field != FieldMissing {
+			return Query{}, &ParseError{tok.Text, Reason{Code: ReasonNegationTagsOnly}}
 		}
 		value = strings.TrimSpace(unquote(value))
 		if value == "" {
-			return Query{}, &ParseError{tok, Reason{Code: ReasonNoValue}}
+			return Query{}, &ParseError{tok.Text, Reason{Code: ReasonNoValue}}
 		}
-		f, err := parseFilter(fp, value, neg)
+		f, err := parseFilter(fp, value, tok.Negative)
 		if err != nil {
 			var r *Reason
 			if !errors.As(err, &r) {
 				return Query{}, err
 			}
-			return Query{}, &ParseError{tok, *r}
+			return Query{}, &ParseError{tok.Text, *r}
 		}
 		q.Filters = append(q.Filters, f)
-		filterTokens = append(filterTokens, tok)
+		filterTokens = append(filterTokens, tok.Text)
 	}
 	if err := q.Validate(); err != nil {
 		var fe *FilterError
@@ -92,32 +88,6 @@ func Parse(s string) (Query, error) {
 		return Query{}, err
 	}
 	return q, nil
-}
-
-// tokenize делит строку по пробелам вне кавычек. Кавычки сохраняются;
-// незакрытая кавычка закрывается в конце строки.
-func tokenize(s string) []string {
-	var out []string
-	var b strings.Builder
-	inQuote := false
-	for _, r := range s {
-		switch {
-		case r == '"':
-			inQuote = !inQuote
-			b.WriteRune(r)
-		case unicode.IsSpace(r) && !inQuote:
-			if b.Len() > 0 {
-				out = append(out, b.String())
-				b.Reset()
-			}
-		default:
-			b.WriteRune(r)
-		}
-	}
-	if b.Len() > 0 {
-		out = append(out, b.String())
-	}
-	return out
 }
 
 // splitField выделяет «поле:значение», если до первого двоеточия (вне кавычек)

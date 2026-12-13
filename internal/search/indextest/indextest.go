@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -25,10 +26,14 @@ func Run(t *testing.T, newIndex NewIndex) {
 	t.Run("Remove", func(t *testing.T) { testRemove(t, newIndex) })
 	t.Run("Upsert", func(t *testing.T) { testUpsertReplaces(t, newIndex) })
 	t.Run("SuggestTags", func(t *testing.T) { testSuggestTags(t, newIndex) })
+	t.Run("SuggestExactSpecial", func(t *testing.T) { testSuggestExactSpecial(t, newIndex) })
 	t.Run("Overlay", func(t *testing.T) { testOverlay(t, newIndex) })
 	t.Run("Missing", func(t *testing.T) { testMissing(t, newIndex) })
 	t.Run("Normalize", func(t *testing.T) { testNormalize(t, newIndex) })
 	t.Run("SpecialChars", func(t *testing.T) { testSpecialChars(t, newIndex) })
+	t.Run("Excludes", func(t *testing.T) { testExcludes(t, newIndex) })
+	t.Run("ExcludeFields", func(t *testing.T) { testExcludeFields(t, newIndex) })
+	t.Run("ExcludeSpecialChars", func(t *testing.T) { testExcludeSpecialChars(t, newIndex) })
 	t.Run("Concurrent", func(t *testing.T) { testConcurrent(t, newIndex) })
 }
 
@@ -302,6 +307,73 @@ func testSuggestTags(t *testing.T, newIndex NewIndex) {
 	if len(got) != 3 || got[0].Tag.Name != "tag 2" || got[0].Count != 2 {
 		t.Fatalf("счётчики: %v", got)
 	}
+	// точное имя — первым, даже если оно встречается реже
+	exact := PlainG("exact.zip", time.Now())
+	exact.AddTag(model.NewTag("tag", "tag"))
+	exact.AddTag(model.NewTag("tag", "tag 1"))
+	exact.AddTag(model.NewTag("tag", "tag 2"))
+	fill(t, idx, exact)
+	got, _ = idx.SuggestTags(ctx, "tag", "tag", 3)
+	want = []search.TagCount{
+		{Tag: model.NewTag("tag", "tag"), Count: 1},
+		{Tag: model.NewTag("tag", "tag 2"), Count: 3},
+		{Tag: model.NewTag("tag", "tag 1"), Count: 2},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("точное имя первым: %v", got)
+	}
+}
+
+// testSuggestExactSpecial: точное имя — первым и со спецсимволами LIKE
+// (%, _, \), а при равенстве счётчика — по «тип:имя».
+func testSuggestExactSpecial(t *testing.T, newIndex NewIndex) {
+	mk := func(id string, tags ...model.Tag) model.Gallery {
+		g := PlainG(id, time.Now())
+		for _, tg := range tags {
+			g.AddTag(tg)
+		}
+		return g
+	}
+	idx := fill(t, newIndex(t),
+		mk("one.zip", model.NewTag("tag", "100%"), model.NewTag("artist", "a_b"), model.NewTag("group", `back\slash`)),
+		mk("two.zip", model.NewTag("tag", "100% club"), model.NewTag("tag", "a_bc"), model.NewTag("group", `back\slash more`)),
+		mk("three.zip", model.NewTag("tag", "100% club")),
+		mk("four.zip", model.NewTag("tag", "100% club")),
+	)
+	ctx := context.Background()
+	cases := []struct {
+		typ, prefix string
+		want        []search.TagCount
+	}{
+		// точное имя реже популярного префиксного — всё равно первым
+		{"", "100%", []search.TagCount{
+			{Tag: model.NewTag("tag", "100%"), Count: 1},
+			{Tag: model.NewTag("tag", "100% club"), Count: 3},
+		}},
+		// «_» — обычный символ: a_b и a_bc, точное имя первым при равном счётчике
+		{"", "a_", []search.TagCount{
+			{Tag: model.NewTag("artist", "a_b"), Count: 1},
+			{Tag: model.NewTag("tag", "a_bc"), Count: 1},
+		}},
+		{"", `back\s`, []search.TagCount{
+			{Tag: model.NewTag("group", `back\slash`), Count: 1},
+			{Tag: model.NewTag("group", `back\slash more`), Count: 1},
+		}},
+		// явный тип ограничивает варианты
+		{"tag", "100%", []search.TagCount{
+			{Tag: model.NewTag("tag", "100%"), Count: 1},
+			{Tag: model.NewTag("tag", "100% club"), Count: 3},
+		}},
+	}
+	for _, c := range cases {
+		got, err := idx.SuggestTags(ctx, c.typ, c.prefix, 3)
+		if err != nil {
+			t.Fatalf("SuggestTags(%q, %q): %v", c.typ, c.prefix, err)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("SuggestTags(%q, %q) = %v, want %v", c.typ, c.prefix, got, c.want)
+		}
+	}
 }
 
 // OverlayG — ExampleG со своим тегом character:alice и скрытыми
@@ -434,6 +506,133 @@ func testSpecialChars(t *testing.T, newIndex NewIndex) {
 		`title:"k\sl"`: {"bs.zip"},
 	} {
 		if got := Find(t, idx, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q → %v, want %v", q, got, want)
+		}
+	}
+}
+
+// findSet — ID совпадений без учёта порядка.
+func findSet(t *testing.T, idx search.Index, query string) []string {
+	t.Helper()
+	out := Find(t, idx, query)
+	sort.Strings(out)
+	return out
+}
+
+func set(ids ...string) []string {
+	out := make([]string, len(ids))
+	copy(out, ids)
+	sort.Strings(out)
+	return out
+}
+
+// testExcludes: отрицательные свободные слова и фразы исключают совпадение
+// в любом поле; скрытые теги не исключают, свои — исключают.
+func testExcludes(t *testing.T, newIndex NewIndex) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
+	mk := func(id, title string) model.Gallery {
+		g := PlainG(id, base)
+		g.Title = title
+		return g
+	}
+	tagOnly := mk("tagonly.zip", "other")
+	tagOnly.AddTag(model.NewTag("tag", "doujin"))
+	custom := mk("custom.zip", "other")
+	custom.Custom = []model.Tag{model.NewTag("artist", "foo")}
+	hidden := mk("hidden.zip", "other")
+	hidden.Hidden = []model.Tag{model.NewTag("category", "doujinshi")}
+	phrase := mk("phrase.zip", "my english name here")
+	split := mk("split.zip", "english")
+	split.AltTitle = "name"
+	fir := mk("fir.zip", "Ёлка")
+	fir.AddTag(model.NewTag("tag", "Ёжик"))
+
+	idx := fill(t, newIndex(t),
+		ExampleG(), mk("school.zip", "school story"), mk("magic.zip", "magic story"),
+		tagOnly, custom, hidden, phrase, split, fir)
+	cases := map[string][]string{
+		"-school":              set("example.zip", "magic.zip", "tagonly.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip", "fir.zip"),
+		"english -doujin":      set("phrase.zip", "split.zip"),
+		"-school -magic":       set("example.zip", "tagonly.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip", "fir.zip"),
+		`-"english name"`:      set("school.zip", "magic.zip", "tagonly.zip", "custom.zip", "hidden.zip", "split.zip", "fir.zip"),
+		"school -school":       set(),
+		"-foo":                 set("example.zip", "school.zip", "magic.zip", "tagonly.zip", "hidden.zip", "phrase.zip", "split.zip", "fir.zip"),
+		"-doujin":              set("school.zip", "magic.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip", "fir.zip"),
+		"-ёжик":                set("example.zip", "school.zip", "magic.zip", "tagonly.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip"),
+		"-елка":                set("example.zip", "school.zip", "magic.zip", "tagonly.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip"),
+		`-tag:"tag 3" -school`: set("magic.zip", "tagonly.zip", "custom.zip", "hidden.zip", "phrase.zip", "split.zip", "fir.zip"),
+	}
+	for q, want := range cases {
+		if got := findSet(t, idx, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q → %v, want %v", q, got, want)
+		}
+	}
+	// пустое исключение не меняет выдачу
+	if got := findSet(t, idx, `-"" school`); !reflect.DeepEqual(got, set("school.zip")) {
+		t.Errorf("пустое исключение: %v", got)
+	}
+}
+
+// testExcludeFields: отрицательные термины действуют в альтернативном
+// названии, сканлейторе, пути файла (ключе) и внешнем ID.
+func testExcludeFields(t *testing.T, newIndex NewIndex) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local)
+	mk := func(id, title string) model.Gallery {
+		g := PlainG(id, base)
+		g.Title = title
+		return g
+	}
+	alt := mk("sub/dir/alt.zip", "plain")
+	alt.AltTitle = "japanease name"
+	scan := mk("scan.zip", "plain")
+	scan.Scanlator = "team scans"
+	ext := mk("ext.zip", "plain")
+	ext.ExternalID = 918273
+	other := mk("other.zip", "plain")
+
+	idx := fill(t, newIndex(t), alt, scan, ext, other)
+	cases := map[string][]string{
+		"-japanease":   set("scan.zip", "ext.zip", "other.zip"), // альтернативное название
+		"-japan":       set("scan.zip", "ext.zip", "other.zip"),
+		"-scans":       set("sub/dir/alt.zip", "ext.zip", "other.zip"), // сканлейтор
+		"-team":        set("sub/dir/alt.zip", "ext.zip", "other.zip"),
+		"-sub/dir":     set("scan.zip", "ext.zip", "other.zip"), // путь файла
+		"-alt.zip":     set("scan.zip", "ext.zip", "other.zip"),
+		"-918273":      set("sub/dir/alt.zip", "scan.zip", "other.zip"), // внешний ID
+		"-91":          set("sub/dir/alt.zip", "scan.zip", "other.zip"),
+		"plain -plain": set(),
+	}
+	for q, want := range cases {
+		if got := findSet(t, idx, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q → %v, want %v", q, got, want)
+		}
+	}
+}
+
+// testExcludeSpecialChars: отрицательные термины с % _ \ в обеих реализациях.
+func testExcludeSpecialChars(t *testing.T, newIndex NewIndex) {
+	mk := func(id, title string) model.Gallery {
+		g := PlainG(id, time.Now())
+		g.Title = title
+		return g
+	}
+	idx := fill(t, newIndex(t),
+		mk("pct.zip", "100% manga"),
+		mk("num.zip", "1000 manga"),
+		mk("und.zip", "a_b"),
+		mk("axb.zip", "axb"),
+		mk("bs.zip", `back\slash`),
+	)
+	cases := map[string][]string{
+		"-100%":      set("num.zip", "und.zip", "axb.zip", "bs.zip"),
+		"-a_b":       set("pct.zip", "num.zip", "axb.zip", "bs.zip"),
+		`-k\s`:       set("pct.zip", "num.zip", "und.zip", "axb.zip"),
+		"-manga":     set("und.zip", "axb.zip", "bs.zip"),
+		"-mang":      set("und.zip", "axb.zip", "bs.zip"),
+		"man -manga": set(),
+	}
+	for q, want := range cases {
+		if got := findSet(t, idx, q); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q → %v, want %v", q, got, want)
 		}
 	}

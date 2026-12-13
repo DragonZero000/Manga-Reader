@@ -122,7 +122,7 @@ func (m *MemIndex) Search(ctx context.Context, q Query) ([]model.Key, int, error
 			m.mu.RUnlock()
 			return nil, 0, ctx.Err()
 		}
-		if d.matchTerms(terms) && d.matchFilters(q.Filters) {
+		if d.matchTerms(terms) && d.matchExcludes(q.ExcludeTerms) && d.matchFilters(q.Filters) {
 			hits = append(hits, d)
 		}
 	}
@@ -156,6 +156,23 @@ func (d *doc) matchTerms(terms []string) bool {
 		}
 		if !found {
 			return false
+		}
+	}
+	return true
+}
+
+// matchExcludes: ни один отрицательный термин не должен входить подстрокой
+// хотя бы в одно поле (скрытые теги в hay не попадают).
+func (d *doc) matchExcludes(excludes []string) bool {
+	for _, t := range excludes {
+		t = Normalize(t)
+		if t == "" {
+			continue
+		}
+		for _, h := range d.hay {
+			if strings.Contains(h, t) {
+				return false
+			}
 		}
 	}
 	return true
@@ -334,7 +351,12 @@ func (m *MemIndex) SuggestTags(_ context.Context, tagType, prefix string, limit 
 	for t, n := range counts {
 		out = append(out, TagCount{Tag: t, Count: n})
 	}
+	// точное имя — раньше остальных префиксных совпадений
 	sort.Slice(out, func(i, j int) bool {
+		ei, ej := Normalize(out[i].Tag.Name) == prefix, Normalize(out[j].Tag.Name) == prefix
+		if ei != ej {
+			return ei
+		}
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
 		}

@@ -79,12 +79,17 @@ type driver struct {
 	touchFrames touchResampler
 	// скорость пальца для инерции прокрутки (velocity.go)
 	velocities map[touch.Sequence]*velocityTracker
+	// modifiers — модификаторы последнего нажатия клавиши: приложение может
+	// отличить Shift+Tab на аппаратной клавиатуре Android
+	modifiers fyne.KeyModifier
 }
 
 // Declare conformity with Driver
 var (
 	_ fyne.Driver      = (*driver)(nil)
 	_ ConfiguredDriver = (*driver)(nil)
+	// модификаторы нажатия читает поле поиска (Shift+Tab на Android)
+	_ interface{ CurrentKeyModifiers() fyne.KeyModifier } = (*driver)(nil)
 )
 
 func init() {
@@ -668,6 +673,29 @@ func keyToName(code key.Code) fyne.KeyName {
 	return ret
 }
 
+// keyModifiers переводит модификаторы события клавиши в модификаторы Fyne;
+// по ним приложение отличает Shift+Tab от Tab на Android.
+func keyModifiers(mod key.Modifiers) fyne.KeyModifier {
+	var m fyne.KeyModifier
+	if mod&key.ModShift != 0 {
+		m |= fyne.KeyModifierShift
+	}
+	if mod&key.ModControl != 0 {
+		m |= fyne.KeyModifierControl
+	}
+	if mod&key.ModAlt != 0 {
+		m |= fyne.KeyModifierAlt
+	}
+	if mod&key.ModMeta != 0 {
+		m |= fyne.KeyModifierSuper
+	}
+	return m
+}
+
+// CurrentKeyModifiers — модификаторы последнего нажатия клавиши (Shift для
+// Shift+Tab); тот же контракт, что у desktop.Driver.
+func (d *driver) CurrentKeyModifiers() fyne.KeyModifier { return d.modifiers }
+
 func runeToPrintable(r rune) rune {
 	if strconv.IsPrint(r) {
 		return r
@@ -677,6 +705,7 @@ func runeToPrintable(r rune) rune {
 }
 
 func (d *driver) typeDownCanvas(canvas *canvas, r rune, code key.Code, mod key.Modifiers) {
+	d.modifiers = keyModifiers(mod)
 	keyName := keyToName(code)
 	switch keyName {
 	case fyne.KeyTab:

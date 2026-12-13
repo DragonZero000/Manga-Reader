@@ -650,8 +650,9 @@ func processKey(env *C.JNIEnv, e *C.AInputEvent) {
 	}
 
 	k := key.Event{
-		Rune: rune(C.getKeyRune(env, e)),
-		Code: convAndroidKeyCode(int32(C.AKeyEvent_getKeyCode(e))),
+		Rune:      rune(C.getKeyRune(env, e)),
+		Code:      convAndroidKeyCode(int32(C.AKeyEvent_getKeyCode(e))),
+		Modifiers: androidKeyModifiers(int32(C.AKeyEvent_getMetaState(e))),
 	}
 	if k.Rune >= '0' && k.Rune <= '9' { // GBoard generates key events for numbers, but we see them in textChanged
 		return
@@ -664,7 +665,6 @@ func processKey(env *C.JNIEnv, e *C.AInputEvent) {
 	default:
 		k.Direction = key.DirNone
 	}
-	// TODO(crawshaw): set Modifiers.
 	theApp.events.In() <- k
 }
 

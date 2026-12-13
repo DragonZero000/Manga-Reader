@@ -188,6 +188,16 @@ func buildWhere(q search.Query) (string, []any, error) {
 		conds = append(conds, `d.key IN (SELECT key FROM docs_fts WHERE hay LIKE ?`+escapeClause(t)+`)`)
 		args = append(args, "%"+escapeLike(t)+"%")
 	}
+	// отрицательные свободные термины: произведение не должно совпасть ни с
+	// одним из них ни в одном поле (скрытые теги в hay не попадают)
+	for _, t := range q.ExcludeTerms {
+		t = search.Normalize(t)
+		if t == "" {
+			continue
+		}
+		conds = append(conds, `d.key NOT IN (SELECT key FROM docs_fts WHERE hay LIKE ?`+escapeClause(t)+`)`)
+		args = append(args, "%"+escapeLike(t)+"%")
+	}
 	for _, f := range q.Filters {
 		c, a, err := filterCond(f)
 		if err != nil {
@@ -316,8 +326,10 @@ func (x Index) SuggestTags(ctx context.Context, tagType, prefix string, limit in
 	if limit <= 0 {
 		limit = -1
 	}
+	// точное имя — раньше остальных префиксных совпадений
 	rows, err := x.c.db.QueryContext(ctx, `SELECT type, name, COUNT(DISTINCT key) AS n FROM tags WHERE `+cond+
-		` GROUP BY type, name ORDER BY n DESC, type || ':' || name ASC LIMIT ?`, append(args, limit)...)
+		` GROUP BY type, name ORDER BY (name_norm = ?) DESC, n DESC, type || ':' || name ASC LIMIT ?`,
+		append(args, prefix, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("tag suggestions: %w", err)
 	}

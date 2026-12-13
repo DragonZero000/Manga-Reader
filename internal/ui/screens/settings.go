@@ -29,6 +29,10 @@ type Settings struct {
 	languageHint *widget.Label
 	// searchMode — выбор режима поиска
 	searchMode *widget.RadioGroup
+	// tabSuggest — «Выбирать подсказку клавишей Tab»; OnTabSuggest вызывается
+	// после смены и немедленно применяется на экране поиска
+	tabSuggest   *widget.Check
+	OnTabSuggest func(bool)
 	// randomMode — выбор режима кнопки 🎲
 	randomMode *widget.RadioGroup
 	// grid — «Карточек в ряду» (телефон) или «Размер карточек» (ПК)
@@ -279,9 +283,21 @@ func (s *Settings) newSearchCard(onMode func(string)) *widget.Card {
 			onMode(mode)
 		}
 	}
+	s.tabSuggest = widget.NewCheck(i18n.T("settings.search.tab_suggest"), func(on bool) {
+		app.SetSearchTabSuggest(s.svc.Settings, on)
+		if s.OnTabSuggest != nil {
+			s.OnTabSuggest(on)
+		}
+	})
+	s.tabSuggest.SetChecked(app.SearchTabSuggest(s.svc.Settings))
 	return widget.NewCard(i18n.T("settings.search.title"), "",
-		container.NewVBox(s.searchMode, cardNote(i18n.T("settings.search.hint"))))
+		container.NewVBox(s.searchMode, s.tabSuggest,
+			cardNote(i18n.T("settings.search.hint")),
+			cardNote(i18n.T("settings.search.tab_hint"))))
 }
+
+// TabSuggestCheck — флажок «Выбирать подсказку клавишей Tab» (для тестов).
+func (s *Settings) TabSuggestCheck() *widget.Check { return s.tabSuggest }
 
 // newSortCard — раздел «Сортировка по умолчанию»: поле и направление, общие
 // для Библиотеки и Поиска.

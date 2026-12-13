@@ -208,6 +208,7 @@ func TestCardMenuButton(t *testing.T) {
 func TestGridRemove(t *testing.T) {
 	test.NewTempApp(t)
 	g := newGalleryGrid(thumbs.New(noOpen, 1<<20, 1), NewGridMetrics(storage.NewMemSettings()), allActions())
+	g.do = func(func()) {} // обложки не нужны: колбэк загрузки не гонится с тестом
 	g.SetItems([]model.Gallery{galleryOf("a.zip"), galleryOf("b.zip"), galleryOf("c.zip")})
 	if !g.Remove(model.LocalKey("b.zip")) {
 		t.Fatal("галерея не убрана")

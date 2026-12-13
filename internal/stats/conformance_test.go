@@ -112,6 +112,9 @@ func CheckConformance(t *testing.T, idx search.Index) {
 		{"", Options{PageBounds: []float64{20, 21, 500}, SizeBounds: []float64{0.5, 2.5, 5, 200}}},
 		{"language:japanese", Options{}},
 		{"-tag:t3 pages:>10", Options{}},
+		{"-t3", Options{}},
+		{`-t3 -"g5"`, Options{}},
+		{"-tag:t3 -spam", Options{}},
 	} {
 		sample := all
 		if tc.filter != "" {

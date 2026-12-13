@@ -42,6 +42,9 @@ type galleryGrid struct {
 	dir                       int
 	lastFrom, lastTo, lastDir int
 	lastLen                   int
+	// highlights — положительные термины поиска для подсветки названий
+	// (только экран поиска; библиотека их не задаёт).
+	highlights []string
 }
 
 // newGalleryGrid создаёт сетку; нажатие на карточку — actions.Open, меню
@@ -213,6 +216,12 @@ func (g *galleryGrid) SetItems(items []model.Gallery) {
 	g.grid.Refresh()
 }
 
+// SetHighlights задаёт положительные термины для подсветки названий; nil —
+// обычные карточки (библиотека).
+func (g *galleryGrid) SetHighlights(terms []string) {
+	g.highlights = terms
+}
+
 // ScrollToTop прокручивает сетку в начало.
 func (g *galleryGrid) ScrollToTop() { g.grid.ScrollToTop() }
 
@@ -230,6 +239,7 @@ func (g *galleryGrid) updateCard(id widget.GridWrapItemID, c *galleryCard) {
 	gal := g.items[id]
 	c.id = id
 	c.setTitle(gal.Title)
+	c.setHighlight(gal.Title, g.highlights)
 	g.track()
 
 	key := thumbs.CacheKey(gal)

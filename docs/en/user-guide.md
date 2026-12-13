@@ -233,7 +233,7 @@ The **Search** tab searches the whole library. Conditions separated by spaces ar
 - **While typing** (the default) — half a second after you stop typing; results appear even while the keyboard is open. There is no 🔍 button, and Enter only closes the keyboard.
 - **On button** — only when you press 🔍 or Enter.
 
-The **✕** button clears the box and keeps the results on screen. The 🎲 button next to it opens the page of a random gallery from the current results; it is always visible but inactive until a query has found something. A query with a mistake keeps the previous results, so 🎲 keeps picking from them. The **How to search** cheat sheet is shown until the first query of the session; after that the screen always shows the last result, even with an empty box — the table below covers the same syntax.
+The **✕** button clears the box and keeps the results on screen. The 🎲 button next to it opens the page of a random gallery from the current results; it is always visible but inactive until a query has found something. A query with a mistake keeps the previous results, so 🎲 keeps picking from them. The **How to search** cheat sheet is shown until the first query of the session; it describes the suggestion keys according to the Tab setting. After that the screen always shows the last result, even with an empty box — the table below covers the same syntax.
 
 ![Search by tag](../images/search.png)
 
@@ -244,6 +244,8 @@ The **✕** button clears the box and keeps the results on screen. The 🎲 butt
 | `tag:"tag 1"` | An exact tag of any type |
 | `artist:"artist 1"` | A tag of a given type: `artist`, `group`, `parody`, `character`, `language`, `category` |
 | `-tag:yuri` | Excludes works with the tag (also `-artist:…` etc.) |
+| `-school` | Excludes works where the word appears in any field |
+| `-"english name"` | Excludes works with this phrase |
 | `custom-tag:"my fav"` | Your own tag of any type, see [Editing tags](#editing-tags) |
 | `hidden-tag:yuri` | An original tag you hid |
 | `missing:artist` | Works with no tag of a type (`artist`, `group`, `parody`, `character`, `language`, `category`, `tag`); also `missing:tags` (no tags at all) and `missing:meta` (no `meta.json` or `ComicInfo.xml` in the archive) |
@@ -256,6 +258,12 @@ The **✕** button clears the box and keeps the results on screen. The 🎲 butt
 | `school pages:>20 -tag:yuri` | All together |
 
 Tags are searched as you see them on the gallery page: `tag:`, `artist:` and the other types find the original tags that aren't hidden plus your own ones, and a word in the query doesn't match hidden tags. `custom-tag:` finds only your own tags, `hidden-tag:` only hidden ones; both work with `-`. `missing:artist` takes the same current tags into account, and `-missing:artist` is the opposite (works that have an artist).
+
+Free exclusions `-word` and `-"phrase"` remove works where the word or phrase appears in any field: title, current tags, scanlator, file name or ID. Hidden tags are not considered by exclusions. Such exclusions are shown below the box as chips with **✕**: a chip removes only its own exclusion. Negative filters such as `-tag:` and `-missing:` do not create chips.
+
+After two or more characters, up to three suggestions of current tags appear below the box with their type and work count; the prefix is highlighted. Suggestions work for free input, `tag:`, `artist:`, `group:`, `parody:`, `character:`, `language:`, `category:` and their negative forms; `custom-tag:` and `hidden-tag:` give none. **↑/↓** choose a variant, **Enter** inserts it, **Esc** hides the list. In the "While typing" mode inserting restarts the usual search delay; in the "On button" mode the search waits for 🔍 or Enter without an active suggestion. The **Select a suggestion with the Tab key** setting (on by default) lets **Tab** insert a variant; **Shift+Tab** always keeps the usual reverse focus movement.
+
+In the results, positive query words and a `title:` condition are highlighted in card titles. A match only in a tag, the scanlator, path or ID does not highlight the title. When nothing is found, a **Clear** button is shown next to "Nothing found".
 
 Dates: `2024` is the whole year, `2024-06` a month, `2024-06-15` a day; `>period` means after its end, `<period` before its start. If a query has a mistake, "Query error: …" appears below the search box with an explanation. Results refresh on their own when the library changes: the last query that ran is repeated.
 
@@ -275,7 +283,7 @@ Blocks, in this order (each one can be turned off, see below):
 
 Tapping a tag, bucket, year, month or a quality row opens **Search** with the matching query (for example `size:>5mb size:<=10mb`, `missing:artist`) in front of which the statistics filter is put, so the found number matches the number in the row.
 
-**Filter.** The box at the top takes the same syntax as search, including `-tag:…`; the numbers are recounted half a second after you stop typing or on Enter. **✕** clears it, and the filter is kept between launches.
+**Filter.** The box at the top takes the same syntax as search, including `-tag:…`, `-word` and `-"phrase"`; the numbers are recounted half a second after you stop typing or on Enter. **✕** clears it, and the filter is kept between launches. Suggestions, chips and the Tab setting belong to the Search tab only.
 
 **Hiding a tag.** Right-click (PC) or long press (phone: the menu opens while your finger is still on the screen) on a tag row opens a menu; the row stays highlighted while it is open. The tag disappears only from that block (and from the unique-tag count of its type in the summary); the works stay in all the other numbers, and the filter does not matter.
 
@@ -336,7 +344,7 @@ The **Settings** tab:
 - **Library folder** — the folder path; on Windows the **Copy path** button, on Android **Change folder**. **Cover cache: N MB** — how much space the reduced covers on disk take: on Android they are in the app cache, and the system shows them as "Cache" (counted each time the tab opens; «…» while counting). **Clear** deletes them without asking; the covers on screen stay, and deleted ones are created again from the archives as cards are shown.
 - **Browser** (Windows) — **Home page**, **Search engine** (opens Firefox search settings), **Extensions**, **Clear cookies and site data**, **Clear history**. Clearing happens the next time the browser opens; bookmarks are kept.
 - **Browser** (Android) — **Home page**, **Search engine**, **Browser toolbar** (**Bottom** / **Top**), clearing cookies and history (immediately; bookmarks and extensions are kept).
-- **Search** — when a query runs: **While typing** or **On button**; see [Search](#search).
+- **Search** — when a query runs: **While typing** or **On button**, and whether Tab selects a suggestion; see [Search](#search).
 - **Random pick** — how the 🎲 button picks: **With repeats** (the default) — every press picks from the whole set, so the same gallery can come up again; **No repeats** — a gallery doesn't come up again until every gallery in the set has, and the next round never starts with the one shown last. The library and search keep separate rounds; a round starts over when the set changes (different search results, library contents changed after a rescan) and isn't kept between launches.
 - **Grid** — how dense the card grid is in the library and search; applies immediately, no restart needed. On Android — **Cards per row**: **2**, **3** (the default) or **4**; in portrait the cards split the screen width evenly, in landscape they keep the same size and more fit in a row. On Windows — **Card size**: **Small**, **Medium** (the default) or **Large**; the number of columns follows the window width. After a change, covers are reloaded for the new size.
 - **Reader** — **Reading direction**: **Left to right** (default) or **Right to left (manga)**; **Double tap**: **Off**, **150%**, **200%** (default), **250%** or **300%** — the zoom a double tap enlarges the page to; with double tap off, taps turn pages without waiting for a second tap. Applies the next time the reader opens (see [Reader](#reader)).

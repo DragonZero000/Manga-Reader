@@ -102,7 +102,7 @@ func TestLibraryShowCached(t *testing.T) {
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, storage.NewMemSettings())
 	var notes []string
-	l := NewLibrary(svc, NewGridMetrics(svc.Settings), func(s string) { notes = append(notes, s) }, &GalleryActions{Open: func(model.Gallery) {}}, nil)
+	l := quiet(NewLibrary(svc, NewGridMetrics(svc.Settings), func(s string) { notes = append(notes, s) }, &GalleryActions{Open: func(model.Gallery) {}}, nil))
 	w := a.NewWindow("t")
 	w.SetContent(l.Content())
 

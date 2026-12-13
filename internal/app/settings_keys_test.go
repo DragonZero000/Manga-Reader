@@ -24,6 +24,28 @@ func TestSearchMode(t *testing.T) {
 	}
 }
 
+func TestSearchTabSuggest(t *testing.T) {
+	s := storage.NewMemSettings()
+	if !SearchTabSuggest(s) {
+		t.Fatal("по умолчанию Tab должен выбирать подсказку")
+	}
+	SetSearchTabSuggest(s, false)
+	if SearchTabSuggest(s) || s.String(KeySearchTabSuggest, "") != "0" {
+		t.Fatal("выключение не сохранилось")
+	}
+	SetSearchTabSuggest(s, true)
+	if !SearchTabSuggest(s) || s.String(KeySearchTabSuggest, "") != "1" {
+		t.Fatal("включение не сохранилось")
+	}
+	// отсутствующее и неизвестное значение — включено
+	for _, v := range []string{"", "true", "что-то"} {
+		s.SetString(KeySearchTabSuggest, v)
+		if !SearchTabSuggest(s) {
+			t.Fatalf("значение %q: Tab выключен", v)
+		}
+	}
+}
+
 func TestRandomMode(t *testing.T) {
 	s := storage.NewMemSettings()
 	if m := RandomMode(s); m != RandomModeRepeat {

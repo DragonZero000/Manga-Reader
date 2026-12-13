@@ -146,6 +146,7 @@ func NewShell(a fyne.App, svc *app.Services) *Shell {
 		s.library.StartSortChanged()
 		s.search.StartSortChanged()
 	}
+	s.settings.OnTabSuggest = s.search.SetTabSuggest
 	s.setupBrowser(a)
 
 	s.libraryTab = container.NewTabItemWithIcon(i18n.T("tab.library"), theme.StorageIcon(), tabContent(s.library.Content()))
