@@ -193,6 +193,8 @@
   "settings.search.hint": "While typing - search 0.5 s after you stop typing; on button - with the search button or Enter.",
   "settings.search.tab_suggest": "Select a suggestion with the Tab key",
   "settings.search.tab_hint": "Enter always selects the active suggestion; Shift+Tab keeps the usual focus movement.",
+  "settings.stats.title": "Statistics",
+  "settings.stats.show": "Show section",
   "settings.random.title": "Random pick",
   "settings.random.repeat": "With repeats",
   "settings.random.norepeat": "No repeats",

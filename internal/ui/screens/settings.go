@@ -33,6 +33,10 @@ type Settings struct {
 	// после смены и немедленно применяется на экране поиска
 	tabSuggest   *widget.Check
 	OnTabSuggest func(bool)
+	// statsCheck — «Показывать раздел» статистики; onStatsToggle получает
+	// новое состояние и сохраняет его
+	statsCheck   *widget.Check
+	onStatsToggle func(bool)
 	// randomMode — выбор режима кнопки 🎲
 	randomMode *widget.RadioGroup
 	// grid — «Карточек в ряду» (телефон) или «Размер карточек» (ПК)
@@ -77,10 +81,11 @@ type Settings struct {
 
 // NewSettings создаёт экран; choose открывает выбор папки (Android, иначе nil),
 // onSearchMode получает новый режим поиска, onRandomMode — новый режим
-// кнопки 🎲, onGrid вызывается после смены плотности сетки. win — окно для
+// кнопки 🎲, onGrid вызывается после смены плотности сетки, onStatsToggle
+// получает новое состояние показа раздела «Статистика». win — окно для
 // диалогов.
-func NewSettings(a fyne.App, win fyne.Window, svc *app.Services, notify func(string), choose func(), onSearchMode, onRandomMode func(string), onGrid func()) *Settings {
-	s := &Settings{svc: svc, notify: notify, do: fyne.Do}
+func NewSettings(a fyne.App, win fyne.Window, svc *app.Services, notify func(string), choose func(), onSearchMode, onRandomMode func(string), onGrid func(), onStatsToggle func(bool)) *Settings {
+	s := &Settings{svc: svc, notify: notify, do: fyne.Do, onStatsToggle: onStatsToggle}
 	s.path = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	s.path.Wrapping = fyne.TextWrapBreak
 
@@ -105,7 +110,7 @@ func NewSettings(a fyne.App, win fyne.Window, svc *app.Services, notify func(str
 	libraryCard := widget.NewCard(i18n.T("settings.library.title"), "", container.NewVBox(items...))
 	aboutCard := widget.NewCard(i18n.T("settings.about.title"), "", widget.NewLabel("MangaReader "+svc.Version))
 	cards := container.NewVBox(s.newLanguageCard(), libraryCard, s.newSearchCard(onSearchMode),
-		s.newSortCard(), s.newRandomCard(onRandomMode), s.newGridCard(onGrid), s.newReaderCard(), s.newRetentionCard())
+		s.newStatsCard(), s.newSortCard(), s.newRandomCard(onRandomMode), s.newGridCard(onGrid), s.newReaderCard(), s.newRetentionCard())
 	if displaySupported {
 		cards.Add(s.newDisplayCard())
 	}
@@ -298,6 +303,21 @@ func (s *Settings) newSearchCard(onMode func(string)) *widget.Card {
 
 // TabSuggestCheck — флажок «Выбирать подсказку клавишей Tab» (для тестов).
 func (s *Settings) TabSuggestCheck() *widget.Check { return s.tabSuggest }
+
+// newStatsCard — раздел «Статистика»: показывать ли раздел.
+func (s *Settings) newStatsCard() *widget.Card {
+	s.statsCheck = widget.NewCheck(i18n.T("settings.stats.show"), nil)
+	s.statsCheck.SetChecked(app.StatsEnabled(s.svc.Settings))
+	s.statsCheck.OnChanged = func(on bool) {
+		if s.onStatsToggle != nil {
+			s.onStatsToggle(on)
+		}
+	}
+	return widget.NewCard(i18n.T("settings.stats.title"), "", container.NewVBox(s.statsCheck))
+}
+
+// StatsCheck — флажок «Показывать раздел» статистики (для тестов).
+func (s *Settings) StatsCheck() *widget.Check { return s.statsCheck }
 
 // newSortCard — раздел «Сортировка по умолчанию»: поле и направление, общие
 // для Библиотеки и Поиска.

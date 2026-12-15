@@ -294,6 +294,8 @@ Tapping a tag, bucket, year, month or a quality row opens **Search** with the ma
 
 The numbers are counted in the background and refresh on their own when the library changes while the tab is open; if nothing changed since the last count, opening the tab shows the same numbers at once.
 
+**Turning the section off.** In **Settings → Statistics**, untick **Show section** (it is on by default). The **Statistics** tab disappears from navigation on Windows and Android, and a count in progress stops; no new counts start, including after a library scan. If the tab was open, the app switches to **Library**. The setting is kept between launches. If you tick the box again in the same session, the tab returns to its place (first on Windows, after **Search** on Android), and the filter, exclusions, expanded blocks and other section settings stay as they were; counting starts when you open the tab.
+
 ## Built-in browser
 
 The **Browser** button on the library toolbar opens a Firefox-based browser. Everything you download there is saved straight into the library folder and shows up in the library within a second or two (or on the **Errors** tab if it isn't an archive). Downloaded files remember the page they came from — for the **Open in browser** button.
@@ -345,6 +347,7 @@ The **Settings** tab:
 - **Browser** (Windows) — **Home page**, **Search engine** (opens Firefox search settings), **Extensions**, **Clear cookies and site data**, **Clear history**. Clearing happens the next time the browser opens; bookmarks are kept.
 - **Browser** (Android) — **Home page**, **Search engine**, **Browser toolbar** (**Bottom** / **Top**), clearing cookies and history (immediately; bookmarks and extensions are kept).
 - **Search** — when a query runs: **While typing** or **On button**, and whether Tab selects a suggestion; see [Search](#search).
+- **Statistics** — **Show section** (on by default): unticking it hides the **Statistics** tab, stops its counts and is kept between launches (see [Statistics](#statistics)).
 - **Random pick** — how the 🎲 button picks: **With repeats** (the default) — every press picks from the whole set, so the same gallery can come up again; **No repeats** — a gallery doesn't come up again until every gallery in the set has, and the next round never starts with the one shown last. The library and search keep separate rounds; a round starts over when the set changes (different search results, library contents changed after a rescan) and isn't kept between launches.
 - **Grid** — how dense the card grid is in the library and search; applies immediately, no restart needed. On Android — **Cards per row**: **2**, **3** (the default) or **4**; in portrait the cards split the screen width evenly, in landscape they keep the same size and more fit in a row. On Windows — **Card size**: **Small**, **Medium** (the default) or **Large**; the number of columns follows the window width. After a change, covers are reloaded for the new size.
 - **Reader** — **Reading direction**: **Left to right** (default) or **Right to left (manga)**; **Double tap**: **Off**, **150%**, **200%** (default), **250%** or **300%** — the zoom a double tap enlarges the page to; with double tap off, taps turn pages without waiting for a second tap. Applies the next time the reader opens (see [Reader](#reader)).

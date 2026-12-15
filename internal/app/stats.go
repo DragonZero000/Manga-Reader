@@ -19,6 +19,9 @@ import (
 // данные произведений, поэтому они не в user.db. Битое значение даёт
 // значение по умолчанию и запись в журнал.
 const (
+	// KeyStatsEnabled — показывать ли раздел «Статистика»: «1» (по
+	// умолчанию) или «0».
+	KeyStatsEnabled = "stats.enabled"
 	// KeyStatsFilter — текст фильтра статистики (синтаксис поиска).
 	KeyStatsFilter = "stats.filter"
 	// KeyStatsExcluded — постоянные исключения тегов, JSON {"artist":
@@ -43,6 +46,21 @@ const (
 	KeyStatsBoundsPages = "stats.bounds.pages"
 	KeyStatsBoundsSize  = "stats.bounds.size"
 )
+
+// StatsEnabled сообщает, включён ли раздел «Статистика»; отсутствующее или
+// неизвестное значение — включён.
+func StatsEnabled(s storage.Settings) bool {
+	return s.String(KeyStatsEnabled, "1") != "0"
+}
+
+// SetStatsEnabled сохраняет настройку показа раздела «Статистика».
+func SetStatsEnabled(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeyStatsEnabled, v)
+}
 
 // StatsFilter возвращает сохранённый фильтр статистики.
 func StatsFilter(s storage.Settings) string { return s.String(KeyStatsFilter, "") }
@@ -351,6 +369,17 @@ func (s *StatsService) Request(filter string, opt stats.Options, done func(Stats
 		done(resp)
 	}()
 	return seq
+}
+
+// Cancel отменяет текущий подсчёт, если он идёт. Безопасен при отсутствии
+// запросов.
+func (s *StatsService) Cancel() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
 }
 
 // Latest сообщает, является ли seq номером последнего запроса.

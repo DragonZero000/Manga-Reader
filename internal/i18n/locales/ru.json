@@ -195,6 +195,8 @@
   "settings.search.hint": "При вводе — поиск через 0,5 с после ввода; по кнопке — по кнопке поиска или Enter.",
   "settings.search.tab_suggest": "Выбирать подсказку клавишей Tab",
   "settings.search.tab_hint": "Enter выбирает активную подсказку всегда; Shift+Tab — обычный переход фокуса.",
+  "settings.stats.title": "Статистика",
+  "settings.stats.show": "Показывать раздел",
   "settings.random.title": "Случайный выбор",
   "settings.random.repeat": "С повторами",
   "settings.random.norepeat": "Без повторов",

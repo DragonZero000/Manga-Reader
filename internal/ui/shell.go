@@ -62,6 +62,9 @@ type Shell struct {
 	// grid — размер карточек, общий для библиотеки и поиска
 	grid     *screens.GridMetrics
 	settings *screens.Settings
+	// mobile — платформа Android (порядок вкладок и положение возврата
+	// «Статистики»); запоминается при сборке окна.
+	mobile bool
 	// libRev — номер изменения библиотеки: растёт после сканирования с
 	// изменённым списком галерей, удаления из приложения и правки своих или
 	// скрытых тегов. Поиск повторяет запрос только при новом номере.
@@ -96,6 +99,7 @@ func NewShell(a fyne.App, svc *app.Services) *Shell {
 	}
 	s.needsWriteAccess = svc.NeedsWriteAccess
 	mobile := isMobile()
+	s.mobile = mobile
 
 	var bottomInset float32
 	if mobile {
@@ -141,7 +145,7 @@ func NewShell(a fyne.App, svc *app.Services) *Shell {
 	s.settings = screens.NewSettings(a, s.Window, svc, s.Toast.Show, choose, s.search.SetMode, func(mode string) {
 		s.library.SetRandomMode(mode)
 		s.search.SetRandomMode(mode)
-	}, s.grid.Reload) // плотность сетки — сразу в библиотеке и поиске
+	}, s.grid.Reload, s.onStatsToggle) // плотность сетки — сразу в библиотеке и поиске
 	s.settings.OnSortChanged = func() {
 		s.library.StartSortChanged()
 		s.search.StartSortChanged()
@@ -156,11 +160,21 @@ func NewShell(a fyne.App, svc *app.Services) *Shell {
 	s.errorsTab.SetImportance(widget.DangerImportance)
 	s.settingsTab = container.NewTabItemWithIcon(i18n.T("tab.settings"), theme.SettingsIcon(), tabContent(s.settings.Content()))
 	// «Ошибки» добавляется между «Статистикой»/«Поиском» и «Настройками»,
-	// когда появляются ошибки (updateErrors)
+	// когда появляются ошибки (updateErrors). «Статистика» есть, только пока
+	// раздел включён в настройках.
+	statsOn := app.StatsEnabled(svc.Settings)
 	if mobile {
-		s.Tabs = container.NewAppTabs(s.libraryTab, s.searchTab, s.statsTab, s.settingsTab)
+		if statsOn {
+			s.Tabs = container.NewAppTabs(s.libraryTab, s.searchTab, s.statsTab, s.settingsTab)
+		} else {
+			s.Tabs = container.NewAppTabs(s.libraryTab, s.searchTab, s.settingsTab)
+		}
 	} else {
-		s.Tabs = container.NewAppTabs(s.statsTab, s.libraryTab, s.searchTab, s.settingsTab)
+		if statsOn {
+			s.Tabs = container.NewAppTabs(s.statsTab, s.libraryTab, s.searchTab, s.settingsTab)
+		} else {
+			s.Tabs = container.NewAppTabs(s.libraryTab, s.searchTab, s.settingsTab)
+		}
 	}
 	// «Библиотека» на ПК больше не первая: стартовая вкладка — явно
 	s.Tabs.Select(s.libraryTab)
@@ -429,13 +443,77 @@ func (s *Shell) showErrorsTab() {
 }
 
 // hideErrorsTab убирает вкладку «Ошибки»; если она выбрана, сначала
-// выбирается «Статистика».
+// выбирается «Библиотека» (безусловно).
 func (s *Shell) hideErrorsTab() {
 	if s.Tabs.Selected() == s.errorsTab {
-		s.Tabs.Select(s.statsTab)
+		s.Tabs.Select(s.libraryTab)
 	}
 	s.Tabs.Remove(s.errorsTab)
 	s.errorsTab.Icon = errorIcon() // без числа, если вкладка вернётся
+}
+
+// statsTabShown сообщает, есть ли вкладка «Статистика» в панели вкладок.
+func (s *Shell) statsTabShown() bool {
+	for _, it := range s.Tabs.Items {
+		if it == s.statsTab {
+			return true
+		}
+	}
+	return false
+}
+
+// showStatsTab возвращает вкладку «Статистика» на платформенное место:
+// на Windows — первой, на Android — после «Поиска». Выбранной остаётся
+// прежняя вкладка: Fyne хранит выбор по номеру, вставка сдвинула бы его.
+func (s *Shell) showStatsTab() {
+	if s.statsTabShown() {
+		return
+	}
+	prev := s.Tabs.Selected()
+	items := make([]*container.TabItem, 0, len(s.Tabs.Items)+1)
+	if !s.mobile {
+		items = append(items, s.statsTab)
+	}
+	for _, it := range s.Tabs.Items {
+		items = append(items, it)
+		if s.mobile && it == s.searchTab {
+			items = append(items, s.statsTab)
+		}
+	}
+	s.Tabs.SetItems(items)
+	if prev != nil && s.Tabs.Selected() != prev {
+		s.Tabs.Select(prev)
+	}
+}
+
+// hideStatsTab убирает вкладку «Статистика»; если она выбрана, выбирается
+// «Библиотека», иначе сохраняется прежняя выбранная вкладка (Fyne после
+// Remove сдвигает номер выбора). Экран статистики не уничтожается и
+// сохраняет состояние для повторного включения.
+func (s *Shell) hideStatsTab() {
+	prev := s.Tabs.Selected()
+	if s.statsTabShown() {
+		s.Tabs.Remove(s.statsTab)
+	}
+	target := prev
+	if target == nil || target == s.statsTab {
+		target = s.libraryTab
+	}
+	if s.Tabs.Selected() != target {
+		s.Tabs.Select(target)
+	}
+}
+
+// onStatsToggle сохраняет настройку показа раздела «Статистика», показывает
+// или скрывает вкладку и при выключении отменяет идущий подсчёт.
+func (s *Shell) onStatsToggle(on bool) {
+	app.SetStatsEnabled(s.svc.Settings, on)
+	if on {
+		s.showStatsTab()
+		return
+	}
+	s.hideStatsTab()
+	s.stats.Cancel()
 }
 
 // Errors — экран ошибок и его вкладка (для тестов); вкладка есть в Tabs,

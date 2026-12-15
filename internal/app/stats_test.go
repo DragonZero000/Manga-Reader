@@ -16,6 +16,9 @@ import (
 
 func TestStatsSettingsDefaults(t *testing.T) {
 	s := storage.NewMemSettings()
+	if !StatsEnabled(s) {
+		t.Fatal("по умолчанию раздел статистики должен быть включён")
+	}
 	if StatsFilter(s) != "" || len(StatsExcluded(s)) != 0 || len(StatsDisabled(s)) != 0 || len(StatsModes(s)) != 0 {
 		t.Fatal("по умолчанию настройки статистики не пусты")
 	}
@@ -94,6 +97,63 @@ func TestStatsOrderLargestSummary(t *testing.T) {
 	}
 	if got := StatsSummaryHidden(s); len(got) != 1 || !got["dates"] {
 		t.Errorf("поля с мусором %v", got)
+	}
+}
+
+func TestStatsEnabled(t *testing.T) {
+	s := storage.NewMemSettings()
+	if !StatsEnabled(s) {
+		t.Fatal("без значения раздел статистики должен быть включён")
+	}
+	SetStatsEnabled(s, false)
+	if StatsEnabled(s) || s.String(KeyStatsEnabled, "") != "0" {
+		t.Fatal("выключение не сохранилось")
+	}
+	SetStatsEnabled(s, true)
+	if !StatsEnabled(s) || s.String(KeyStatsEnabled, "") != "1" {
+		t.Fatal("включение не сохранилось")
+	}
+	for _, v := range []string{"", "true", "что-то"} {
+		s.SetString(KeyStatsEnabled, v)
+		if !StatsEnabled(s) {
+			t.Fatalf("значение %q: раздел выключен", v)
+		}
+	}
+}
+
+// Cancel отменяет идущий подсчёт и безопасен без запросов; второй запрос
+// после отмены снова работает.
+func TestStatsServiceCancel(t *testing.T) {
+	src, _ := statsLib(t)
+	release := make(chan struct{})
+	svc := NewStatsService(src, blockingIndex{search.NewMemIndex(), release})
+	svc.Cancel() // запросов нет — без паники
+
+	var mu sync.Mutex
+	var got []StatsResponse
+	done := make(chan struct{}, 1)
+	svc.Request("language:japanese", stats.Options{}, func(r StatsResponse) {
+		mu.Lock()
+		got = append(got, r)
+		mu.Unlock()
+		done <- struct{}{}
+	})
+	svc.Cancel()
+	close(release)
+	select {
+	case <-done:
+		t.Fatal("отменённый подсчёт доставил результат")
+	case <-time.After(150 * time.Millisecond):
+	}
+	mu.Lock()
+	if len(got) != 0 {
+		t.Errorf("ответы отменённого подсчёта: %v", got)
+	}
+	mu.Unlock()
+
+	// новый запрос после отмены считается
+	if r := request(t, svc, ""); r.Err != nil || r.Result.Works != 10 {
+		t.Errorf("после Cancel: %+v", r)
 	}
 }
 

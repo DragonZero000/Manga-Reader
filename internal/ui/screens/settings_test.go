@@ -17,7 +17,7 @@ func newTestSettings(t *testing.T, st storage.Settings) *Settings {
 	t.Helper()
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
-	return NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil)
+	return NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil)
 }
 
 // phoneWidth — ширина узкого телефона: экран настроек не должен быть шире,
@@ -33,7 +33,7 @@ func TestSettingsFitPhoneWidth(t *testing.T) {
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, storage.NewMemSettings())
 	svc.CanChooseFolder, svc.MobileBrowser = true, true
-	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, func() {}, nil, nil, nil)
+	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, func() {}, nil, nil, nil, nil)
 	if w := s.Content().MinSize().Width; w > phoneWidth {
 		t.Fatalf("минимальная ширина экрана настроек %.0f > %d", w, phoneWidth)
 	}
@@ -61,6 +61,40 @@ func TestLanguageSetting(t *testing.T) {
 	s.SelectLanguage(i18n.Auto)
 	if app.UILanguage(st) != i18n.Auto || s.LanguageHint() != "" {
 		t.Fatalf("возврат к «Системный»: %q, подсказка %q", app.UILanguage(st), s.LanguageHint())
+	}
+}
+
+// Галочка «Показывать раздел» статистики читает настройку при создании, а
+// колбэк получает новое состояние.
+func TestStatsToggleSetting(t *testing.T) {
+	st := storage.NewMemSettings()
+	a := test.NewTempApp(t)
+	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
+	var got []bool
+	mk := func() *Settings {
+		return NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil,
+			func(on bool) { got = append(got, on) })
+	}
+	s := mk()
+	if !s.StatsCheck().Checked {
+		t.Fatal("по умолчанию раздел статистики должен быть включён")
+	}
+	if len(got) != 0 {
+		t.Fatalf("создание экрана вызвало колбэк: %v", got)
+	}
+	s.StatsCheck().SetChecked(false)
+	s.StatsCheck().SetChecked(true)
+	if len(got) != 2 || got[0] || !got[1] {
+		t.Fatalf("колбэк получил %v, ожидалось [false true]", got)
+	}
+
+	app.SetStatsEnabled(st, false)
+	if mk().StatsCheck().Checked {
+		t.Fatal("выключенная настройка не отразилась в галочке")
+	}
+	app.SetStatsEnabled(st, true)
+	if !mk().StatsCheck().Checked {
+		t.Fatal("включённая настройка не отразилась в галочке")
 	}
 }
 
@@ -146,7 +180,7 @@ func TestGridCardMobile(t *testing.T) {
 	st := storage.NewMemSettings()
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
 	changed := 0
-	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, func() { changed++ })
+	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, func() { changed++ }, nil)
 	if got := s.GridLabel(); got != "3" {
 		t.Fatalf("по умолчанию %q", got)
 	}
@@ -154,7 +188,7 @@ func TestGridCardMobile(t *testing.T) {
 	if app.GridColumns(st) != 4 || changed != 1 {
 		t.Fatalf("сохранено %d, колбэков %d", app.GridColumns(st), changed)
 	}
-	if got := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil).GridLabel(); got != "4" {
+	if got := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil).GridLabel(); got != "4" {
 		t.Fatalf("после перезапуска %q", got)
 	}
 }
@@ -297,7 +331,7 @@ func TestCoverCacheSetting(t *testing.T) {
 	fc := &fakeCovers{size: 200 * 50 << 10, sizeGo: make(chan struct{}, 4), clearGo: make(chan struct{})}
 	svc.Covers = fc
 	var notes []string
-	s := NewSettings(a, a.NewWindow("t"), svc, func(n string) { notes = append(notes, n) }, nil, nil, nil, nil)
+	s := NewSettings(a, a.NewWindow("t"), svc, func(n string) { notes = append(notes, n) }, nil, nil, nil, nil, nil)
 	q := make(chan func(), 16)
 	s.SetDispatcher(func(f func()) { q <- f })
 	run := func() {

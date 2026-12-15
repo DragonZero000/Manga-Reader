@@ -196,6 +196,17 @@ func (s *Stats) Rerun() {
 	s.recompute()
 }
 
+// Cancel отменяет идущий подсчёт при выключении раздела: результат не
+// применяется, индикатор подсчёта скрыт, а при следующем открытии вкладки
+// статистика пересчитается заново.
+func (s *Stats) Cancel() {
+	s.cancelTimer()
+	s.service.Cancel()
+	s.reqSeq = 0
+	s.computed = false
+	s.setCounting(false)
+}
+
 // recompute запускает подсчёт в фоне; прежние цифры остаются до результата.
 func (s *Stats) recompute() {
 	s.cancelTimer()

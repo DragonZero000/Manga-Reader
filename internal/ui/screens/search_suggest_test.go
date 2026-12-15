@@ -389,7 +389,7 @@ func TestTabSuggestSetting(t *testing.T) {
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), search.NewMemIndex()), search.NewMemIndex(), st)
 	a := test.NewTempApp(t)
 	mk := func() *Settings {
-		s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil)
+		s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil)
 		return s
 	}
 	s := mk()

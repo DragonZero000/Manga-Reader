@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"mangareader/internal/app"
 	"mangareader/internal/i18n"
 	"mangareader/internal/model"
 	"mangareader/internal/storage"
@@ -42,6 +43,112 @@ func TestTabOrderPerPlatform(t *testing.T) {
 		if s.Tabs.Selected() != s.libraryTab {
 			t.Errorf("%s: выбрана %q, ожидалась «Библиотека»", tc.name, s.Tabs.Selected().Text)
 		}
+	}
+}
+
+// При выключенном разделе «Статистика» вкладки нет на обеих платформах,
+// остальные вкладки сохраняют порядок, выбрана «Библиотека».
+func TestTabOrderStatsDisabled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mobile bool
+	}{
+		{"windows", false},
+		{"android", true},
+	} {
+		old := isMobile
+		isMobile = func() bool { return tc.mobile }
+		st := storage.NewMemSettings()
+		app.SetStatsEnabled(st, false)
+		s, _, _ := newTestShellSettings(t, st)
+		isMobile = old
+		if got := s.TabTitles(); !reflect.DeepEqual(got, tabNames("library", "search", "settings")) {
+			t.Errorf("%s: вкладки %v, ожидались %v", tc.name, got, tabNames("library", "search", "settings"))
+		}
+		if s.statsTabShown() {
+			t.Errorf("%s: вкладка «Статистика» осталась", tc.name)
+		}
+		if s.Tabs.Selected() != s.libraryTab {
+			t.Errorf("%s: выбрана %q, ожидалась «Библиотека»", tc.name, s.Tabs.Selected().Text)
+		}
+	}
+}
+
+// Выключенная статистика на Android не мешает вкладке «Ошибки» вставать
+// перед «Настройками».
+func TestErrorsTabWithStatsDisabled(t *testing.T) {
+	dir := t.TempDir()
+	old := isMobile
+	isMobile = func() bool { return true }
+	st := storage.NewMemSettings()
+	app.SetStatsEnabled(st, false)
+	e := newErrorsShell(t, dir, st)
+	isMobile = old
+	if err := os.WriteFile(filepath.Join(dir, "page.jpg"), jpegHeader, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.scan()
+	if got, want := e.TabTitles(), tabNames("library", "search", "errors", "settings"); !reflect.DeepEqual(got, want) {
+		t.Errorf("вкладки %v, ожидались %v", got, want)
+	}
+}
+
+// Выключение и включение раздела в сеансе убирает и возвращает вкладку на
+// платформенное место, сохраняя выбранную вкладку и настройку.
+func TestStatsSectionToggle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mobile bool
+		on     []string
+	}{
+		{"windows", false, tabNames("stats", "library", "search", "settings")},
+		{"android", true, tabNames("library", "search", "stats", "settings")},
+	} {
+		old := isMobile
+		isMobile = func() bool { return tc.mobile }
+		st := storage.NewMemSettings()
+		s, _, pump := newTestShellSettings(t, st)
+		isMobile = old
+		s.Tabs.Select(s.settingsTab)
+		check := s.Settings().StatsCheck()
+		if !check.Checked {
+			t.Fatalf("%s: галочка должна быть включена", tc.name)
+		}
+		check.SetChecked(false)
+		if got := s.TabTitles(); !reflect.DeepEqual(got, tabNames("library", "search", "settings")) {
+			t.Errorf("%s: после выключения вкладки %v", tc.name, got)
+		}
+		if app.StatsEnabled(st) {
+			t.Errorf("%s: выключение не сохранилось", tc.name)
+		}
+		if s.Tabs.Selected() != s.settingsTab {
+			t.Errorf("%s: выключение сбило выбор: %q", tc.name, s.Tabs.Selected().Text)
+		}
+		check.SetChecked(true)
+		if got := s.TabTitles(); !reflect.DeepEqual(got, tc.on) {
+			t.Errorf("%s: после включения вкладки %v, ожидались %v", tc.name, got, tc.on)
+		}
+		if !app.StatsEnabled(st) {
+			t.Errorf("%s: включение не сохранилось", tc.name)
+		}
+		if s.Tabs.Selected() != s.settingsTab {
+			t.Errorf("%s: включение сбило выбор: %q", tc.name, s.Tabs.Selected().Text)
+		}
+		pump()
+	}
+}
+
+// Выключение раздела при выбранной «Статистике» выбирает «Библиотеку», и
+// вкладки «Статистика» больше нет.
+func TestStatsDisableWhileSelectedSelectsLibrary(t *testing.T) {
+	s, _, _ := newTestShell(t)
+	s.Tabs.Select(s.statsTab)
+	s.Settings().StatsCheck().SetChecked(false)
+	if s.statsTabShown() {
+		t.Error("вкладка «Статистика» осталась в навигации")
+	}
+	if s.Tabs.Selected() != s.libraryTab {
+		t.Errorf("выбрана %q, ожидалась «Библиотека»", s.Tabs.Selected().Text)
 	}
 }
 
@@ -93,8 +200,8 @@ func TestErrorsTabAppearsAndDisappears(t *testing.T) {
 		if e.errorsTabShown() || len(e.Tabs.Items) != 4 {
 			t.Fatalf("mobile=%v: вкладка «Ошибки» осталась: %v", mobile, e.TabTitles())
 		}
-		if e.Tabs.Selected() != e.statsTab {
-			t.Errorf("mobile=%v: выбрана %q, ожидалась «Статистика»", mobile, e.Tabs.Selected().Text)
+		if e.Tabs.Selected() != e.libraryTab {
+			t.Errorf("mobile=%v: выбрана %q, ожидалась «Библиотека»", mobile, e.Tabs.Selected().Text)
 		}
 	}
 }

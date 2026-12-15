@@ -208,7 +208,7 @@ func TestSettingsStartSort(t *testing.T) {
 	st := storage.NewMemSettings()
 	a := test.NewTempApp(t)
 	svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
-	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil)
+	s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil)
 	if got := app.StartSort(st); got != search.DefaultSort {
 		t.Fatalf("по умолчанию %+v", got)
 	}
@@ -219,7 +219,7 @@ func TestSettingsStartSort(t *testing.T) {
 	if got := app.StartSort(st); got != (search.Sort{Field: search.FieldPages}) || changed == 0 {
 		t.Fatalf("после выбора %+v, уведомлений %d", got, changed)
 	}
-	s2 := NewSettings(a, a.NewWindow("t2"), svc, func(string) {}, nil, nil, nil, nil)
+	s2 := NewSettings(a, a.NewWindow("t2"), svc, func(string) {}, nil, nil, nil, nil, nil)
 	if s2.sortField.Selected != s.sortField.Selected || s2.sortDir.Selected != s.sortDir.Selected {
 		t.Fatal("настройка не восстановилась при создании экрана")
 	}
