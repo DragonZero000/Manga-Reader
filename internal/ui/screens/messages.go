@@ -33,8 +33,16 @@ func ErrorText(err error) string {
 		return i18n.T("error.browser_not_found", "Path", nf.Path)
 	case errors.Is(err, storage.ErrBusy):
 		return i18n.T("error.busy")
+	case errors.Is(err, storage.ErrNoSpace):
+		return i18n.T("error.no_space")
 	case errors.Is(err, storage.ErrUnavailable):
 		return i18n.T("error.storage_unavailable")
+	case errors.Is(err, app.ErrNotZipFamily):
+		return i18n.T("error.not_zip_family")
+	case errors.Is(err, app.ErrWorkInUse):
+		return i18n.T("error.work_in_use")
+	case errors.Is(err, app.ErrFileMissing):
+		return i18n.T("error.file_missing")
 	case errors.Is(err, browser.ErrUnsupported), errors.Is(err, mobilebrowser.ErrUnsupported):
 		return i18n.T("error.browser_unsupported")
 	case errors.Is(err, app.ErrChooseNotSupported):

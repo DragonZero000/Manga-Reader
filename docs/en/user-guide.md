@@ -144,6 +144,8 @@ Every card in the library and in search results has a **⋮** button in the top-
 - **Open** — the gallery page;
 - **Read** — the reader from page 1; closing it returns you to the grid;
 - **Open in browser** — only when a link to the work is known; works like the button on the gallery page;
+- **Share archive** — shares the archive file itself: on Windows the file is copied to the clipboard (paste it into a folder or another program), on Android the system share sheet opens with a copy of the file (the copy lives until the next app launch). If the work has your own or hidden tags, the app asks **Original** or **User version**; the user version can be **Fix into original** (fixation, see [Fixing tags into the archive](#fixing-tags-into-the-archive)) or a **Temporary copy…** — a repacked `.cbz` that does not change the original and is deleted on the next app launch;
+- **Share link** — only when a link to the work is known: Windows copies the link to the clipboard, Android opens the share sheet with the link text;
 - **Copy title** — copies the main title to the clipboard;
 - **Show in folder** (Windows only) — opens File Explorer in the archive's folder with the file selected;
 - **Reset progress** — only if the work has been read: forget where you stopped (and the "finished" mark);
@@ -171,7 +173,7 @@ Everything about one gallery:
 - tags grouped by type: "Artist", "Group", "Parody", "Character", "Language", "Category", "Tags", then groups of other types. Your own tags come after the original ones in their group and have a yellow background. **Tapping a tag searches for it**;
 - details: "Pages", "Uploaded", "Favorites", "Scanlator", "File", "Size", "Modified". Empty fields are hidden. Dates, numbers and sizes follow the interface language.
 
-The **⋮** button on the right of the top bar holds the actions that are not on the page itself: **Copy title**, **Show in folder** (Windows), **Reset progress** (if the work has been read) and **Delete…**. After deleting, the page closes and you return to the grid.
+The **⋮** button on the right of the top bar holds the actions that are not on the page itself: **Share archive**, **Share link** (when a link is known), **Copy title**, **Show in folder** (Windows), **Reset progress** (if the work has been read), **Fix in archive…** (only when the work has your own or hidden tags and is a ZIP or CBZ archive, see below) and **Delete…**. After deleting, the page closes and you return to the grid.
 
 ### Editing tags
 
@@ -186,6 +188,15 @@ Names are stored in lower case with single spaces, like the original tags. A nam
 
 Your tags and hidden tags are kept in `user.db` (see [Windows — portable mode](#windows--portable-mode)). They survive restarts and follow the archive when it is renamed or moved inside the library folder. If `user.db` can't be opened, **Edit tags** is inactive and the tags from `meta.json` are shown as usual.
 
+### Fixing tags into the archive
+
+**Fix in archive…** (in the **⋮** menu of the gallery page) writes the current tags and the source link into the archive itself. The item appears when the work has your own or hidden tags; it runs only for ZIP/CBZ archives — for RAR and 7z it shows a message that fixation is available only for ZIP/CBZ. The confirmation warns that hidden tags are removed from the archive permanently and can't be restored, and your own tags become regular tags of the file.
+
+- Pages are not changed: names, order and content stay the same; the work keeps its place, reading progress and record in `user.db`.
+- `meta.json` keeps its other fields, its `tags` array becomes the current tags (original ones without hidden ones plus your own), and the source link is added as `url` if it was missing; without `meta.json` a minimal one is created. `ComicInfo.xml` is created or replaced with the same data (`Title`, `Web`, `PageCount`, tags by type; types without a field of their own go to `Tags` as `type:name`).
+- Your own and hidden tag records for the work are removed from `user.db`: own tags now show as original ones, hidden tags are gone forever and can't be returned. **Reset to original…** now returns to the fixed state, not to the site's original tags.
+- If the work is open in the reader, the app refuses with a message — close the reader first. A failed write shows a toast with the reason and leaves the original archive intact.
+
 ## Reader
 
 **Read** opens the reader on top of all tabs. Close it with ✕ on the panel, Esc (PC) or Back (Android). Esc and Back close the reader first, then the gallery page.
@@ -193,6 +204,8 @@ Your tags and hidden tags are kept in `user.db` (see [Windows — portable mode]
 **Where you stopped.** The reader remembers the page (in the strip — the one at the top of the screen), and the gallery page shows a **Continue · p. N** button. The position is saved only after you have turned at least one page: opening **Read**, looking at the cover and closing it keeps the previous position. When you finish (confirm "next" on the last page or press **Finish reading** in the strip), the work is marked finished and there is no **Continue** button — until pages are added to the archive after the last one you read: then **Continue** opens the first new page. The page is remembered by its file name in the archive, so pages removed or added in the middle do not shift the position; if that page is no longer in the archive, the reader opens the page with the same number and warns that the position may be inaccurate. The position is kept with your other data about the work and survives renaming the file without changing its contents.
 
 ![Reader with the panel shown](../images/reader.png)
+
+The bottom bar of the panel has **Home**, the page number, the slider and **Share page**; below them is the mode switch. **Share page** shares the current page as an image in the archive's original resolution (in the strip — the top visible page, the number on the panel): on Windows the image is copied to the clipboard, on Android the system share sheet opens; a failure shows a toast with the reason.
 
 Two modes, switched on the panel and remembered:
 

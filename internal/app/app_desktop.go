@@ -26,6 +26,8 @@ const desktopLibraryKey = "app:manga"
 // New — портативный режим ПК: всё в папке приложения (архивы в manga,
 // настройки в settings.json). Вне папки приложения ничего не пишется.
 func New(version string, _ fyne.App) *Services {
+	// копии для передачи от прошлого запуска больше не нужны
+	cleanupShareTemp()
 	dir, err := paths.AppDir()
 	if err != nil {
 		log.Printf("app folder: %v", err)

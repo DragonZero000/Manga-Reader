@@ -18,12 +18,18 @@ func (s *Shell) newActions() *screens.GalleryActions {
 		Open:      s.Details.Open,
 		Read:      s.Reader.Open,
 		CopyTitle: s.copyTitle,
+		Fixate:    s.Fixate,
+		CanFixate: s.canFixate,
 	}
 	if storage.CanReveal {
 		act.ShowInFolder = s.showInFolder
 	}
 	if storage.CanDelete {
 		act.Delete = s.Delete
+	}
+	if s.svc.CanShareArchive() {
+		act.ShareArchive = s.ShareArchive
+		act.ShareLink = s.ShareLink
 	}
 	return act
 }

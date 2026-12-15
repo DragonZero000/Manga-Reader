@@ -23,14 +23,15 @@ var modeKeys = map[string]string{ModePaged: "reader.mode.paged", ModeStrip: "rea
 // «Домой», номер страницы (тап — ввод номера), ползунок и переключатель
 // режима снизу.
 type panel struct {
-	r       *Reader
-	layer   *fyne.Container
-	title   *widget.Label
-	pageLbl *tapLabel
-	entry   *pageEntry
-	slider  *widget.Slider
-	homeBtn *widget.Button
-	mode    *widget.RadioGroup
+	r        *Reader
+	layer    *fyne.Container
+	title    *widget.Label
+	pageLbl  *tapLabel
+	entry    *pageEntry
+	slider   *widget.Slider
+	homeBtn  *widget.Button
+	shareBtn *widget.Button
+	mode     *widget.RadioGroup
 	// bottomBar — нижняя полоса (над ней — индикатор масштаба)
 	bottomBar *bar
 	// bubble — подсказка с номером страницы над бегунком во время перемещения
@@ -96,9 +97,11 @@ func newPanel(r *Reader) *panel {
 	p.mode.Required = true
 
 	p.homeBtn = widget.NewButtonWithIcon("", theme.HomeIcon(), r.home)
+	p.shareBtn = widget.NewButtonWithIcon("", theme.UploadIcon(), r.sharePage)
+	// «Поделиться страницей» — справа от ползунка (delta-спека reader)
 	left := container.NewHBox(p.homeBtn, container.NewStack(p.pageLbl, p.entry))
 	bottom := container.NewVBox(
-		container.NewBorder(nil, nil, left, nil, p.slider),
+		container.NewBorder(nil, nil, left, p.shareBtn, p.slider),
 		container.NewCenter(p.mode),
 	)
 

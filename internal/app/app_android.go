@@ -25,6 +25,7 @@ const solidDirName = "solid"
 // New — Android: папка библиотеки выбирается пользователем (SAF), выбор
 // хранится в настройках Fyne (внутреннее хранилище приложения).
 func New(version string, a fyne.App) *Services {
+	cleanupShareTemp()
 	settings := storage.NewPrefSettings(a.Preferences())
 	dir := a.Storage().RootURI().Path() // личная папка приложения
 	tree := settings.String(KeyLibraryTree, "")

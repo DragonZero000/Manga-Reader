@@ -20,6 +20,7 @@ import (
 	"mangareader/internal/display"
 	"mangareader/internal/i18n"
 	"mangareader/internal/mobilebrowser"
+	"mangareader/internal/model"
 	"mangareader/internal/ui/details"
 	"mangareader/internal/ui/reader"
 	"mangareader/internal/ui/screens"
@@ -43,6 +44,14 @@ type Shell struct {
 	progress progressState
 	// confirm показывает диалог подтверждения; подменяется в тестах.
 	confirm func(title, text, confirm string, cb func(bool))
+	// choose показывает диалог выбора варианта (индекс в options, -1 —
+	// отмена); подменяется в тестах.
+	choose func(title, text string, options []string, cb func(int))
+	// shareOriginal, shareTemp, shareText подменяются в тестах; nil —
+	// сервисы передачи архива и пакет internal/share.
+	shareOriginal func(model.Key) error
+	shareTemp     func(model.Key) error
+	shareText     func(subject, text string) error
 	// needsWriteAccess — к папке библиотеки доступ только на чтение (Android);
 	// подменяется в тестах.
 	needsWriteAccess func() bool
@@ -96,6 +105,9 @@ func NewShell(a fyne.App, svc *app.Services) *Shell {
 	s := &Shell{Window: a.NewWindow("MangaReader"), do: fyne.Do}
 	s.confirm = func(title, text, confirm string, cb func(bool)) {
 		screens.Confirm(title, text, confirm, cb, s.Window)
+	}
+	s.choose = func(title, text string, options []string, cb func(int)) {
+		showChoice(title, text, options, cb, s.Window)
 	}
 	s.needsWriteAccess = svc.NeedsWriteAccess
 	mobile := isMobile()

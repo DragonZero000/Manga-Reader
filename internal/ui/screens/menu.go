@@ -19,6 +19,8 @@ type GalleryActions struct {
 	Open         func(model.Gallery) // страница произведения
 	Read         func(model.Gallery) // читалка с первой страницы
 	OpenURL      func(model.Gallery) // ссылка на произведение; пункт — только если ссылка есть
+	ShareArchive func(model.Gallery) // «Поделиться архивом»; nil — платформа не умеет
+	ShareLink    func(model.Gallery) // «Поделиться ссылкой»; пункт — только если ссылка есть
 	CopyTitle    func(model.Gallery)
 	ShowInFolder func(model.Gallery)
 	Delete       func(model.Gallery)
@@ -26,10 +28,16 @@ type GalleryActions struct {
 	// HasProgress(g) (оба nil — пункта нет).
 	ResetProgress func(model.Gallery)
 	HasProgress   func(model.Gallery) bool
+	// Fixate — «Зафиксировать…»; только в меню страницы произведения и только
+	// если CanFixate(g): есть свои/скрытые теги (любой формат; для не-ZIP
+	// архивов выбор показывает сообщение — см. оболочку).
+	Fixate    func(model.Gallery)
+	CanFixate func(model.Gallery) bool
 }
 
 // CardMenu — меню карточки: «Открыть», «Читать», «Открыть в браузере»,
-// «Скопировать название», «Показать в папке», разделитель, «Удалить…».
+// «Поделиться архивом», «Поделиться ссылкой», «Скопировать название»,
+// «Показать в папке», «Сбросить прогресс», разделитель, «Удалить…».
 func (a *GalleryActions) CardMenu(g model.Gallery) *fyne.Menu {
 	var items []*fyne.MenuItem
 	items = a.add(items, g, "menu.open", theme.VisibilityIcon(), a.Open)
@@ -37,22 +45,38 @@ func (a *GalleryActions) CardMenu(g model.Gallery) *fyne.Menu {
 	if g.SourceURL != "" {
 		items = a.add(items, g, "menu.open_in_browser", theme.ComputerIcon(), a.OpenURL)
 	}
-	return fyne.NewMenu("", a.tail(items, g)...)
+	items = a.shareItems(items, g)
+	return fyne.NewMenu("", a.tail(items, g, false)...)
 }
 
 // DetailsMenu — меню страницы произведения: только действия, которых нет на
 // самой странице.
 func (a *GalleryActions) DetailsMenu(g model.Gallery) *fyne.Menu {
-	return fyne.NewMenu("", a.tail(nil, g)...)
+	var items []*fyne.MenuItem
+	items = a.shareItems(items, g)
+	return fyne.NewMenu("", a.tail(items, g, true)...)
 }
 
-// tail — общие пункты: копирование, папка, сброс прогресса, разделитель,
-// удаление.
-func (a *GalleryActions) tail(items []*fyne.MenuItem, g model.Gallery) []*fyne.MenuItem {
+// shareItems — «Поделиться архивом» и «Поделиться ссылкой» (только при
+// наличии ссылки).
+func (a *GalleryActions) shareItems(items []*fyne.MenuItem, g model.Gallery) []*fyne.MenuItem {
+	items = a.add(items, g, "menu.share_archive", theme.UploadIcon(), a.ShareArchive)
+	if g.SourceURL != "" {
+		items = a.add(items, g, "menu.share_link", theme.UploadIcon(), a.ShareLink)
+	}
+	return items
+}
+
+// tail — общие пункты: копирование, папка, сброс прогресса, «Зафиксировать…»
+// (только в меню страницы произведения), разделитель, удаление.
+func (a *GalleryActions) tail(items []*fyne.MenuItem, g model.Gallery, details bool) []*fyne.MenuItem {
 	items = a.add(items, g, "menu.copy_title", theme.ContentCopyIcon(), a.CopyTitle)
 	items = a.add(items, g, "menu.show_in_folder", theme.FolderOpenIcon(), a.ShowInFolder)
 	if a.HasProgress != nil && a.HasProgress(g) {
 		items = a.add(items, g, "menu.reset_progress", theme.HistoryIcon(), a.ResetProgress)
+	}
+	if details && a.CanFixate != nil && a.CanFixate(g) {
+		items = a.add(items, g, "menu.fixate", theme.DocumentSaveIcon(), a.Fixate)
 	}
 	if a.Delete != nil {
 		if len(items) > 0 {

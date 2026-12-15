@@ -45,21 +45,25 @@ func labels(keys ...string) []string {
 
 func allActions() *GalleryActions {
 	f := func(model.Gallery) {}
-	return &GalleryActions{Open: f, Read: f, OpenURL: f, CopyTitle: f, ShowInFolder: f, Delete: f}
+	return &GalleryActions{Open: f, Read: f, OpenURL: f, ShareArchive: f, ShareLink: f, CopyTitle: f,
+		ShowInFolder: f, Delete: f, Fixate: f, CanFixate: func(g model.Gallery) bool {
+			return len(g.Custom)+len(g.Hidden) > 0
+		}}
 }
 
 func TestCardMenuItems(t *testing.T) {
 	linked := model.Gallery{Title: "t", SourceURL: "https://site.example/g/1/"}
 	plain := model.Gallery{Title: "t"}
 
-	// Windows, ссылка есть — все семь пунктов
+	// Windows, ссылка есть — все пункты
 	win := allActions()
-	want := labels("menu.open", "menu.read", "menu.open_in_browser", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	want := labels("menu.open", "menu.read", "menu.open_in_browser", "menu.share_archive", "menu.share_link",
+		"menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
 	if got := menuLabels(win.CardMenu(linked)); !slices.Equal(got, want) {
 		t.Errorf("Windows со ссылкой: %v", got)
 	}
-	// без ссылки «Открыть в браузере» нет
-	want = labels("menu.open", "menu.read", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	// без ссылки «Открыть в браузере» и «Поделиться ссылкой» нет
+	want = labels("menu.open", "menu.read", "menu.share_archive", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
 	if got := menuLabels(win.CardMenu(plain)); !slices.Equal(got, want) {
 		t.Errorf("Windows без ссылки: %v", got)
 	}
@@ -67,11 +71,12 @@ func TestCardMenuItems(t *testing.T) {
 	// Android: «Показать в папке» нет
 	android := allActions()
 	android.ShowInFolder = nil
-	want = labels("menu.open", "menu.read", "menu.copy_title", "-", "menu.delete")
+	want = labels("menu.open", "menu.read", "menu.share_archive", "menu.copy_title", "-", "menu.delete")
 	if got := menuLabels(android.CardMenu(plain)); !slices.Equal(got, want) {
 		t.Errorf("Android без ссылки: %v", got)
 	}
-	want = labels("menu.open", "menu.read", "menu.open_in_browser", "menu.copy_title", "-", "menu.delete")
+	want = labels("menu.open", "menu.read", "menu.open_in_browser", "menu.share_archive", "menu.share_link",
+		"menu.copy_title", "-", "menu.delete")
 	if got := menuLabels(android.CardMenu(linked)); !slices.Equal(got, want) {
 		t.Errorf("Android со ссылкой: %v", got)
 	}
@@ -79,23 +84,52 @@ func TestCardMenuItems(t *testing.T) {
 	// без удаления (прочие платформы) — нет ни разделителя, ни «Удалить…»
 	other := allActions()
 	other.ShowInFolder, other.Delete = nil, nil
-	want = labels("menu.open", "menu.read", "menu.copy_title")
+	want = labels("menu.open", "menu.read", "menu.share_archive", "menu.copy_title")
 	if got := menuLabels(other.CardMenu(plain)); !slices.Equal(got, want) {
 		t.Errorf("без удаления: %v", got)
+	}
+
+	// платформа без шаринга — пунктов «Поделиться» нет
+	noShare := allActions()
+	noShare.ShareArchive, noShare.ShareLink = nil, nil
+	want = labels("menu.open", "menu.read", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	if got := menuLabels(noShare.CardMenu(plain)); !slices.Equal(got, want) {
+		t.Errorf("без шаринга: %v", got)
 	}
 }
 
 func TestDetailsMenuItems(t *testing.T) {
 	g := model.Gallery{Title: "t", SourceURL: "https://site.example/g/1/"}
-	want := labels("menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	want := labels("menu.share_archive", "menu.share_link", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
 	if got := menuLabels(allActions().DetailsMenu(g)); !slices.Equal(got, want) {
 		t.Errorf("Windows: %v", got)
 	}
 	android := allActions()
 	android.ShowInFolder = nil
-	want = labels("menu.copy_title", "-", "menu.delete")
+	want = labels("menu.share_archive", "menu.share_link", "menu.copy_title", "-", "menu.delete")
 	if got := menuLabels(android.DetailsMenu(g)); !slices.Equal(got, want) {
 		t.Errorf("Android: %v", got)
+	}
+	plain := model.Gallery{Title: "t"}
+	want = labels("menu.share_archive", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	if got := menuLabels(allActions().DetailsMenu(plain)); !slices.Equal(got, want) {
+		t.Errorf("без ссылки: %v", got)
+	}
+}
+
+// «Зафиксировать…» — только в меню страницы произведения, только при своих
+// или скрытых тегах (у ZIP/CBZ — проверяет оболочка).
+func TestFixateMenuItem(t *testing.T) {
+	act := allActions()
+	edited := model.Gallery{Key: model.LocalKey("a.cbz"), Title: "t", Custom: []model.Tag{model.NewTag("tag", "x")}}
+	if got := menuLabels(act.DetailsMenu(edited)); !slices.Contains(got, i18n.T("menu.fixate")) {
+		t.Fatalf("нет «Зафиксировать…»: %v", got)
+	}
+	if got := menuLabels(act.CardMenu(edited)); slices.Contains(got, i18n.T("menu.fixate")) {
+		t.Fatalf("«Зафиксировать…» в меню карточки: %v", got)
+	}
+	if got := menuLabels(act.DetailsMenu(model.Gallery{Key: model.LocalKey("a.cbz"), Title: "t"})); slices.Contains(got, i18n.T("menu.fixate")) {
+		t.Fatalf("«Зафиксировать…» без правок: %v", got)
 	}
 }
 
@@ -237,11 +271,11 @@ func TestResetProgressItem(t *testing.T) {
 	read := galleryOf("read.zip")
 	act.HasProgress = func(g model.Gallery) bool { return g.Key == read.Key }
 
-	want := labels("menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
+	want := labels("menu.share_archive", "menu.copy_title", "menu.show_in_folder", "-", "menu.delete")
 	if got := menuLabels(act.DetailsMenu(galleryOf("new.zip"))); !slices.Equal(got, want) {
 		t.Fatalf("без прогресса: %v", got)
 	}
-	want = labels("menu.copy_title", "menu.show_in_folder", "menu.reset_progress", "-", "menu.delete")
+	want = labels("menu.share_archive", "menu.copy_title", "menu.show_in_folder", "menu.reset_progress", "-", "menu.delete")
 	if got := menuLabels(act.DetailsMenu(read)); !slices.Equal(got, want) {
 		t.Fatalf("страница с прогрессом: %v", got)
 	}

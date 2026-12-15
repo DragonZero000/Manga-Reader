@@ -184,6 +184,25 @@ func (l *Library) Remove(k model.Key) {
 	}
 }
 
+// Update заменяет галерею g в сетке (после фиксации и пересканирования) и
+// пересортировывает список. Вызывать из UI-потока.
+func (l *Library) Update(g model.Gallery) {
+	items := append([]model.Gallery(nil), l.grid.Items()...)
+	found := false
+	for i := range items {
+		if items[i].Key == g.Key {
+			items[i] = g
+			found = true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	l.grid.SetItems(sortedCopy(items, l.sort.Sort()))
+	l.updateCount()
+}
+
 // Scroller — прокрутка сетки (для тестов и замера).
 func (l *Library) Scroller() ScrollTarget { return l.grid }
 

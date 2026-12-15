@@ -241,6 +241,18 @@ func (d *Details) Open(g model.Gallery) {
 	d.visibilityChanged()
 }
 
+// Update обновляет открытую страницу произведения g (после фиксации и
+// пересканирования): перестраивает содержимое, если открыто то же произведение.
+func (d *Details) Update(g model.Gallery) {
+	if !d.visible || d.g.Key != g.Key {
+		return
+	}
+	d.g = g
+	d.resetTags()
+	d.title.SetText(g.Title)
+	d.build()
+}
+
 // Close закрывает страницу произведения.
 func (d *Details) Close() {
 	if !d.visible {

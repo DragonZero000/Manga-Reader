@@ -72,4 +72,7 @@ val geckoviewVersion = "156.0.20260921121718"
 
 dependencies {
     implementation("org.mozilla.geckoview:geckoview:$geckoviewVersion")
+    // FileProvider для «Поделиться»: та же версия уже приходит транзитивно с
+    // GeckoView в runtime-классы APK, здесь нужна на compile classpath.
+    implementation("androidx.core:core:1.19.0")
 }

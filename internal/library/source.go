@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"path"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -336,6 +338,59 @@ func (s *Source) Get(k model.Key) (model.Gallery, bool) {
 		return model.Gallery{}, false
 	}
 	return s.galleries[i], true
+}
+
+// IsZipFamily сообщает, что архив галереи k — ZIP-семейство (.zip/.cbz по
+// расширению и zip по содержимому): только такие архивы можно фиксировать.
+// Ошибка — файл недоступен или пропал.
+func (s *Source) IsZipFamily(k model.Key) (bool, error) {
+	if k.Source != model.SourceLocal {
+		return false, fmt.Errorf("%w: gallery %s is not a local file", storage.ErrUnsupported, k)
+	}
+	ext := strings.ToLower(path.Ext(k.ID))
+	if ext != ".zip" && ext != ".cbz" {
+		return false, nil
+	}
+	st := s.storage()
+	if st == nil {
+		return false, fmt.Errorf("%w: library folder is not selected", storage.ErrUnavailable)
+	}
+	f, err := openArchive(st, k.ID)
+	if err != nil {
+		return false, fmt.Errorf("opening %s: %w", k.ID, err)
+	}
+	defer f.Close()
+	return Sniff(f) == KindZip, nil
+}
+
+// OpenArchive открывает файл архива галереи k для чтения (перепаковка).
+func (s *Source) OpenArchive(k model.Key) (storage.File, error) {
+	if k.Source != model.SourceLocal {
+		return nil, fmt.Errorf("%w: gallery %s is not a local file", storage.ErrUnsupported, k)
+	}
+	st := s.storage()
+	if st == nil {
+		return nil, fmt.Errorf("%w: library folder is not selected", storage.ErrUnavailable)
+	}
+	return st.Open(k.ID)
+}
+
+// RewriteArchive перезаписывает файл архива галереи k содержимым, которое
+// пишет write: хранилище должно поддерживать storage.Writer (FS, SAF).
+// Не вызывать из UI-потока.
+func (s *Source) RewriteArchive(k model.Key, write func(io.Writer) error) error {
+	if k.Source != model.SourceLocal {
+		return fmt.Errorf("%w: gallery %s is not a local file", storage.ErrUnsupported, k)
+	}
+	st := s.storage()
+	if st == nil {
+		return fmt.Errorf("%w: library folder is not selected", storage.ErrUnavailable)
+	}
+	w, ok := storage.WriterOf(st)
+	if !ok {
+		return storage.ErrUnsupported
+	}
+	return w.Rewrite(k.ID, write)
 }
 
 // OpenPage читает страницу галереи. Архив открывается только на время

@@ -194,3 +194,70 @@ int safDeleteDocument(uintptr_t jenv, uintptr_t jctx, const char *tree, const ch
 	if (!ok) { *err = strdup("deleteDocument returned false"); return -1; }
 	return 0;
 }
+
+// safCreateDocument — DocumentsContract.createDocument(cr, parent, mime, name);
+// возвращает documentId созданного документа, NULL — ошибка.
+char *safCreateDocument(uintptr_t jenv, uintptr_t jctx, const char *tree, const char *parentId, const char *mime, const char *name, char **err) {
+	JNIEnv *env = (JNIEnv *)jenv;
+	jobject cr = resolver(env, (jobject)jctx);
+	jobject treeUri = parseUri(env, tree);
+	jclass dc = (*env)->FindClass(env, "android/provider/DocumentsContract");
+	jmethodID build = (*env)->GetStaticMethodID(env, dc, "buildDocumentUriUsingTree",
+		"(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;");
+	jobject parent = (*env)->CallStaticObjectMethod(env, dc, build, treeUri, (*env)->NewStringUTF(env, parentId));
+	if ((*err = takeException(env)) != NULL) return NULL;
+	jmethodID create = (*env)->GetStaticMethodID(env, dc, "createDocument",
+		"(Landroid/content/ContentResolver;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;");
+	jobject created = (*env)->CallStaticObjectMethod(env, dc, create, cr, parent, (*env)->NewStringUTF(env, mime), (*env)->NewStringUTF(env, name));
+	if ((*err = takeException(env)) != NULL) return NULL;
+	if (created == NULL) { *err = strdup("createDocument returned null"); return NULL; }
+	jmethodID getId = (*env)->GetStaticMethodID(env, dc, "getDocumentId", "(Landroid/net/Uri;)Ljava/lang/String;");
+	jstring id = (jstring)(*env)->CallStaticObjectMethod(env, dc, getId, created);
+	if ((*err = takeException(env)) != NULL) return NULL;
+	return dupjstr(env, id);
+}
+
+// safOpenWriteFd — openFileDescriptor(buildDocumentUriUsingTree(tree, docId), "w").detachFd().
+int safOpenWriteFd(uintptr_t jenv, uintptr_t jctx, const char *tree, const char *docId, char **err) {
+	JNIEnv *env = (JNIEnv *)jenv;
+	jobject cr = resolver(env, (jobject)jctx);
+	jobject treeUri = parseUri(env, tree);
+	jclass dc = (*env)->FindClass(env, "android/provider/DocumentsContract");
+	jmethodID build = (*env)->GetStaticMethodID(env, dc, "buildDocumentUriUsingTree",
+		"(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;");
+	jobject doc = (*env)->CallStaticObjectMethod(env, dc, build, treeUri, (*env)->NewStringUTF(env, docId));
+	if ((*err = takeException(env)) != NULL) return -1;
+	jclass crCls = (*env)->GetObjectClass(env, cr);
+	jmethodID open = (*env)->GetMethodID(env, crCls, "openFileDescriptor",
+		"(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;");
+	jobject pfd = (*env)->CallObjectMethod(env, cr, open, doc, (*env)->NewStringUTF(env, "w"));
+	if ((*err = takeException(env)) != NULL) return -1;
+	if (pfd == NULL) { *err = strdup("openFileDescriptor returned null"); return -1; }
+	jclass pfdCls = (*env)->GetObjectClass(env, pfd);
+	jmethodID detach = (*env)->GetMethodID(env, pfdCls, "detachFd", "()I");
+	int fd = (*env)->CallIntMethod(env, pfd, detach);
+	if ((*err = takeException(env)) != NULL) return -1;
+	return fd;
+}
+
+// safRenameDocument — DocumentsContract.renameDocument(cr, doc, newName);
+// возвращает новый documentId (провайдер может его изменить), NULL — ошибка.
+char *safRenameDocument(uintptr_t jenv, uintptr_t jctx, const char *tree, const char *docId, const char *name, char **err) {
+	JNIEnv *env = (JNIEnv *)jenv;
+	jobject cr = resolver(env, (jobject)jctx);
+	jobject treeUri = parseUri(env, tree);
+	jclass dc = (*env)->FindClass(env, "android/provider/DocumentsContract");
+	jmethodID build = (*env)->GetStaticMethodID(env, dc, "buildDocumentUriUsingTree",
+		"(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;");
+	jobject doc = (*env)->CallStaticObjectMethod(env, dc, build, treeUri, (*env)->NewStringUTF(env, docId));
+	if ((*err = takeException(env)) != NULL) return NULL;
+	jmethodID rename = (*env)->GetStaticMethodID(env, dc, "renameDocument",
+		"(Landroid/content/ContentResolver;Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;");
+	jobject renamed = (*env)->CallStaticObjectMethod(env, dc, rename, cr, doc, (*env)->NewStringUTF(env, name));
+	if ((*err = takeException(env)) != NULL) return NULL;
+	if (renamed == NULL) { *err = strdup("renameDocument returned null"); return NULL; }
+	jmethodID getId = (*env)->GetStaticMethodID(env, dc, "getDocumentId", "(Landroid/net/Uri;)Ljava/lang/String;");
+	jstring id = (jstring)(*env)->CallStaticObjectMethod(env, dc, getId, renamed);
+	if ((*err = takeException(env)) != NULL) return NULL;
+	return dupjstr(env, id);
+}

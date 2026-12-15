@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пути FileProvider для передачи файлов из меню «Поделиться» (internal/share):
+     кэш-папка приложения (os.TempDir()); оригинал и временная копия кладутся туда перед шарингом. -->
+<paths>
+    <cache-path name="cache" path="." />
+</paths>

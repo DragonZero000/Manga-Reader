@@ -12,6 +12,9 @@ char *safTreeDocId(uintptr_t env, const char *uri, char **err);
 char *safListChildren(uintptr_t env, uintptr_t ctx, const char *tree, const char *docId, char **err);
 int safOpenFd(uintptr_t env, uintptr_t ctx, const char *tree, const char *docId, char **err);
 int safDeleteDocument(uintptr_t env, uintptr_t ctx, const char *tree, const char *docId, char **err);
+char *safCreateDocument(uintptr_t env, uintptr_t ctx, const char *tree, const char *parentId, const char *mime, const char *name, char **err);
+int safOpenWriteFd(uintptr_t env, uintptr_t ctx, const char *tree, const char *docId, char **err);
+char *safRenameDocument(uintptr_t env, uintptr_t ctx, const char *tree, const char *docId, const char *name, char **err);
 */
 import "C"
 
@@ -19,7 +22,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"mime"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,7 +157,7 @@ func (s *SAF) Open(relPath string) (File, error) {
 	f, ok := s.files[relPath]
 	s.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("file %q not found in the folder", relPath)
+		return nil, fmt.Errorf("file %q not found in the folder: %w", relPath, os.ErrNotExist)
 	}
 	var file *os.File
 	err := jni(func(env, ctx C.uintptr_t) error {
@@ -209,6 +216,150 @@ func (s *SAF) Delete(relPath string, _ bool) error {
 	return nil
 }
 
+// Rewrite SAF: новый документ во временном имени, запись, удаление старого
+// документа, переименование нового в исходное имя. Оригинал цел до конца
+// записи нового документа; если запись не удалась, новый документ удаляется.
+func (s *SAF) Rewrite(relPath string, write func(w io.Writer) error) error {
+	rel, err := cleanRel(relPath)
+	if err != nil {
+		return err
+	}
+	if !HasWriteAccess(s.tree) {
+		return ErrNoWriteAccess
+	}
+	oldID, err := s.docID(rel)
+	if err != nil {
+		return err
+	}
+	parentRel, base := path.Split(rel)
+	parentRel = strings.TrimSuffix(parentRel, "/")
+	var parentID string
+	if parentRel == "" {
+		parentID, err = treeDocID(s.tree)
+	} else {
+		parentID, err = s.docID(parentRel)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+
+	mimeType := mime.TypeByExtension(path.Ext(base))
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	tmpName := fmt.Sprintf(".rewrite-%d.tmp", time.Now().UnixNano())
+	newID, err := createDoc(s.tree, parentID, mimeType, tmpName)
+	if err != nil {
+		log.Printf("storage: rewriting %s: creating a temporary document: %v", rel, err)
+		return rewriteError(rel, err)
+	}
+	rollback := func() {
+		if err := deleteDoc(s.tree, newID); err != nil {
+			log.Printf("storage: rewriting %s: removing the temporary document: %v", rel, err)
+		}
+	}
+	fd, err := openWriteFD(s.tree, newID)
+	if err != nil {
+		rollback()
+		log.Printf("storage: rewriting %s: opening for writing: %v", rel, err)
+		return rewriteError(rel, err)
+	}
+	f := os.NewFile(uintptr(fd), tmpName)
+	werr := write(f)
+	cerr := f.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		rollback()
+		log.Printf("storage: rewriting %s: %v", rel, werr)
+		return rewriteError(rel, werr)
+	}
+	if err := deleteDoc(s.tree, oldID); err != nil {
+		rollback()
+		log.Printf("storage: rewriting %s: deleting the old document: %v", rel, err)
+		return fmt.Errorf("deleting the old version of %q: %w", rel, err)
+	}
+	renamedID, err := renameDoc(s.tree, newID, base)
+	if err != nil {
+		// старый документ уже удалён — новый остаётся под временным именем,
+		// чтобы данные не пропали; операция завершается ошибкой
+		s.mu.Lock()
+		delete(s.files, rel)
+		s.mu.Unlock()
+		log.Printf("storage: rewriting %s: renaming the new document: %v", rel, err)
+		return fmt.Errorf("renaming the rewritten %q: %w", rel, err)
+	}
+	s.mu.Lock()
+	s.files[rel] = safFile{docID: renamedID}
+	s.mu.Unlock()
+	return nil
+}
+
+func createDoc(tree, parentID, mimeType, name string) (string, error) {
+	var id string
+	err := jni(func(env, ctx C.uintptr_t) error {
+		ct, cp := C.CString(tree), C.CString(parentID)
+		cm, cn := C.CString(mimeType), C.CString(name)
+		defer C.free(unsafe.Pointer(ct))
+		defer C.free(unsafe.Pointer(cp))
+		defer C.free(unsafe.Pointer(cm))
+		defer C.free(unsafe.Pointer(cn))
+		var e *C.char
+		r := C.safCreateDocument(env, ctx, ct, cp, cm, cn, &e)
+		if err := cerr(e); err != nil {
+			return err
+		}
+		defer C.free(unsafe.Pointer(r))
+		id = C.GoString(r)
+		return nil
+	})
+	return id, err
+}
+
+func openWriteFD(tree, docID string) (int, error) {
+	var fd int
+	err := jni(func(env, ctx C.uintptr_t) error {
+		ct, cd := C.CString(tree), C.CString(docID)
+		defer C.free(unsafe.Pointer(ct))
+		defer C.free(unsafe.Pointer(cd))
+		var e *C.char
+		fd = int(C.safOpenWriteFd(env, ctx, ct, cd, &e))
+		return cerr(e)
+	})
+	return fd, err
+}
+
+func renameDoc(tree, docID, name string) (string, error) {
+	var id string
+	err := jni(func(env, ctx C.uintptr_t) error {
+		ct, cd, cn := C.CString(tree), C.CString(docID), C.CString(name)
+		defer C.free(unsafe.Pointer(ct))
+		defer C.free(unsafe.Pointer(cd))
+		defer C.free(unsafe.Pointer(cn))
+		var e *C.char
+		r := C.safRenameDocument(env, ctx, ct, cd, cn, &e)
+		if err := cerr(e); err != nil {
+			return err
+		}
+		defer C.free(unsafe.Pointer(r))
+		id = C.GoString(r)
+		return nil
+	})
+	return id, err
+}
+
+func deleteDoc(tree, docID string) error {
+	return jni(func(env, ctx C.uintptr_t) error {
+		ct, cd := C.CString(tree), C.CString(docID)
+		defer C.free(unsafe.Pointer(ct))
+		defer C.free(unsafe.Pointer(cd))
+		var e *C.char
+		C.safDeleteDocument(env, ctx, ct, cd, &e)
+		return cerr(e)
+	})
+}
+
 // docID — id документа по относительному пути: из последнего обхода, иначе
 // поиском по именам от корня дерева.
 func (s *SAF) docID(rel string) (string, error) {
@@ -234,7 +385,7 @@ next:
 				continue next
 			}
 		}
-		return "", fmt.Errorf("file %q not found in the folder", rel)
+		return "", fmt.Errorf("file %q not found in the folder: %w", rel, os.ErrNotExist)
 	}
 	return id, nil
 }

@@ -41,6 +41,37 @@ func TestMigrationV2KeepsWorks(t *testing.T) {
 	}
 }
 
+func TestDropTags(t *testing.T) {
+	s := openTest(t, filepath.Join(t.TempDir(), FileName))
+	uid, err := s.Ensure("root", "a.zip", "fp-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCustom(uid, tag("character", "alice")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Hide(uid, tag("tag", "tag 2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetProgress(uid, Progress{Page: "1.jpg", Index: 0, Total: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DropTags(uid); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := s.Overlay(uid); err != nil || !o.Empty() {
+		t.Fatalf("после DropTags: %+v %v", o, err)
+	}
+	// запись произведения и прогресс сохранены
+	if got, ok, err := s.Lookup("root", "a.zip"); err != nil || !ok || got != uid {
+		t.Fatalf("запись произведения: %d %v %v", got, ok, err)
+	}
+	all, err := s.AllProgress("root")
+	if err != nil || all["a.zip"].Page != "1.jpg" {
+		t.Fatalf("прогресс: %+v %v", all, err)
+	}
+}
+
 func TestTagOperations(t *testing.T) {
 	s := openTest(t, filepath.Join(t.TempDir(), FileName))
 	uid, err := s.Ensure("root", "a.zip", "fp-a")

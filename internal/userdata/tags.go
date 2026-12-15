@@ -131,6 +131,17 @@ func (s *Store) Reset(uid int64) error {
 	})
 }
 
+// DropTags удаляет записи своих и скрытых тегов произведения uid после
+// фиксации в архив: скрытые не возвращаются (их уже нет в переписанном
+// файле), запись произведения и прогресс чтения сохраняются.
+func (s *Store) DropTags(uid int64) error {
+	return s.write(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM user_tags WHERE uid = ? AND kind IN (?, ?)`,
+			uid, kindCustom, kindHidden)
+		return err
+	})
+}
+
 func (s *Store) insert(uid int64, kind int, t model.Tag, dupErr bool) error {
 	t = model.NewTag(t.Type, t.Name)
 	return s.write(func(tx *sql.Tx) error {

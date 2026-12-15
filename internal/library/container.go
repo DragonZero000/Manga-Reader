@@ -96,6 +96,45 @@ func openContainer(f storage.File, cache *SolidCache, cacheKey string) (containe
 	return openZip(f)
 }
 
+// ArchiveEntry — запись оглавления архива для внешних писателей (repack).
+type ArchiveEntry struct {
+	Name  string
+	Size  uint64
+	CRC   uint32
+	IsDir bool
+}
+
+// Container — открытый архив любого формата (zip, RAR, 7z) с доступом к
+// записям по сырому имени.
+type Container interface {
+	Entries() []ArchiveEntry
+	Open(name string) (io.ReadCloser, error)
+	Close() error
+}
+
+type containerAdapter struct{ c container }
+
+func (a containerAdapter) Entries() []ArchiveEntry {
+	es := a.c.Entries()
+	out := make([]ArchiveEntry, len(es))
+	for i, e := range es {
+		out[i] = ArchiveEntry(e)
+	}
+	return out
+}
+
+func (a containerAdapter) Open(name string) (io.ReadCloser, error) { return a.c.Open(name) }
+func (a containerAdapter) Close() error                            { return a.c.Close() }
+
+// OpenContainer открывает архив f для чтения записей (без кэша solid-RAR).
+func OpenContainer(f storage.File) (Container, error) {
+	c, err := openContainer(f, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return containerAdapter{c}, nil
+}
+
 // readEntryLimited читает запись целиком, не более limit байт.
 func readEntryLimited(c container, name string, limit int64) ([]byte, error) {
 	rc, err := c.Open(name)
