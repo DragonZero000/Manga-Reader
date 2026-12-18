@@ -284,6 +284,7 @@
   "browser.toolbar": "Browser toolbar",
   "browser.toolbar.bottom": "Bottom",
   "browser.toolbar.top": "Top",
+  "browser.swipe_up": "Swipe up opens the tab",
   "browser.clear": "Clear",
   "browser.clear_cookies": "Clear cookies and site data",
   "browser.clear_cookies.confirm": "Clear cookies and site data?",

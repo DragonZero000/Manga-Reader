@@ -57,6 +57,8 @@ type Settings struct {
 	// Lang — язык приложения ("en", "ru"): интерфейс браузера и язык страниц
 	// (Accept-Language); «» — язык системы.
 	Lang string `json:"lang"`
+	// SwipeUp — свайп вверх по снекбару новой вкладки переключает на неё.
+	SwipeUp bool `json:"swipeUp"`
 }
 
 func (s Settings) json() string {

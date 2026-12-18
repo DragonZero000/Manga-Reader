@@ -17,19 +17,34 @@ import (
 func TestMobileBrowserSettings(t *testing.T) {
 	st := storage.NewMemSettings()
 	got := MobileBrowserSettings(st)
-	if got.Home != "" || got.Search != mobilebrowser.Engines[0].Template || got.Toolbar != mobilebrowser.ToolbarBottom {
+	if got.Home != "" || got.Search != mobilebrowser.Engines[0].Template || got.Toolbar != mobilebrowser.ToolbarBottom || !got.SwipeUp {
 		t.Fatalf("по умолчанию: %+v", got)
 	}
 	st.SetString(KeyBrowserHome, "https://example.org")
 	st.SetString(KeyBrowserSearch, "DuckDuckGo")
 	st.SetString(KeyBrowserToolbar, mobilebrowser.ToolbarTop)
+	st.SetString(KeyBrowserSwipeUp, "0")
 	got = MobileBrowserSettings(st)
-	if got.Home != "https://example.org" || got.Search != "https://duckduckgo.com/?q=%s" || got.Toolbar != "top" {
+	if got.Home != "https://example.org" || got.Search != "https://duckduckgo.com/?q=%s" || got.Toolbar != "top" || got.SwipeUp {
 		t.Fatalf("заданные: %+v", got)
+	}
+	SetBrowserSwipeUp(st, true)
+	if got = MobileBrowserSettings(st); !got.SwipeUp || st.String(KeyBrowserSwipeUp, "") != "1" {
+		t.Fatalf("включённая настройка: %+v", got)
+	}
+	SetBrowserSwipeUp(st, false)
+	if got = MobileBrowserSettings(st); got.SwipeUp || st.String(KeyBrowserSwipeUp, "") != "0" {
+		t.Fatalf("выключенная настройка: %+v", got)
 	}
 	st.SetString(KeyBrowserToolbar, "сбоку")
 	if MobileBrowserSettings(st).Toolbar != mobilebrowser.ToolbarBottom {
 		t.Fatal("неизвестное положение — снизу")
+	}
+	for _, v := range []string{"", "true", "что-то"} {
+		st.SetString(KeyBrowserSwipeUp, v)
+		if !BrowserSwipeUp(st) {
+			t.Fatalf("значение %q: свайп должен быть включён", v)
+		}
 	}
 }
 

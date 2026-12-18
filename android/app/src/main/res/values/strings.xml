@@ -6,6 +6,17 @@
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
     <string name="remove">Remove</string>
+    <string name="ok">OK</string>
+    <string name="done">Done</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="stay">Stay</string>
+    <string name="leave">Leave</string>
+    <string name="continue_action">Continue</string>
+    <string name="copied">Copied</string>
+    <string name="cut">Cut</string>
+    <string name="paste">Paste</string>
+    <string name="select_all">Select all</string>
 
     <string name="address_hint">Address or search</string>
     <string name="menu_new_tab">New tab</string>
@@ -48,4 +59,26 @@
     <string name="cleared">Cleared</string>
     <string name="clear_failed">Could not clear: %1$s</string>
     <string name="share_chooser">Share</string>
+
+    <string name="new_tab_opened">New tab opened</string>
+    <string name="go">Go</string>
+
+    <string name="ctx_open_new_tab">Open in new tab</string>
+    <string name="ctx_copy_link">Copy link</string>
+    <string name="ctx_copy_link_text">Copy link text</string>
+    <string name="ctx_open_image_new_tab">Open image in new tab</string>
+    <string name="ctx_copy_image_address">Copy image address</string>
+    <string name="ctx_copy_image">Copy image</string>
+    <string name="copy_image_failed">Could not copy the image</string>
+
+    <string name="leave_page_message">Leave this page?</string>
+    <string name="repost_confirm_message">Send the form again?</string>
+    <string name="color_prompt_title">Choose a color</string>
+    <string name="color_hex_hint">HEX, e.g. #ff8800</string>
+    <string name="color_invalid">Enter a color in #rrggbb format</string>
+    <string name="pick_date">Choose date</string>
+    <string name="pick_time">Choose time</string>
+    <string name="clip_link">Link</string>
+    <string name="clip_image">Image</string>
+    <string name="clip_selection">Text</string>
 </resources>

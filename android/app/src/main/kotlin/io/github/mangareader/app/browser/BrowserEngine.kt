@@ -43,6 +43,46 @@ class Tab {
 }
 
 /**
+ * Запрос страницы, ожидающий ответа: prompt GeckoView и результат, который
+ * нужно завершить ровно один раз. Все методы — в главном потоке.
+ */
+class PromptRequest internal constructor(
+    val prompt: GeckoSession.PromptDelegate.BasePrompt,
+    private val result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>,
+) {
+    private var done = false
+
+    fun complete(response: GeckoSession.PromptDelegate.PromptResponse) {
+        if (done) return
+        done = true
+        result.complete(response)
+    }
+
+    /** Отменить запрос (тап мимо, «Назад», уход с экрана): страница не зависает. */
+    fun cancel() {
+        if (done) {
+            Log.w("MangaBrowser", "prompt cancel ignored: already answered")
+            return
+        }
+        done = true
+        if (prompt.isComplete) {
+            Log.w("MangaBrowser", "prompt cancel ignored: prompt already complete")
+            return
+        }
+        val response: GeckoSession.PromptDelegate.PromptResponse? =
+            runCatching { prompt.dismiss() }.getOrElse { e ->
+                Log.w("MangaBrowser", "prompt dismiss failed", e)
+                return
+            }
+        if (response != null) {
+            result.complete(response)
+        } else {
+            Log.w("MangaBrowser", "prompt dismiss returned null; result left untouched")
+        }
+    }
+}
+
+/**
  * Движок браузера на процесс: GeckoRuntime, вкладки, расширения, закладки.
  * Экран браузера только подключает активную вкладку, поэтому вкладки
  * сохраняются, пока жив процесс (закрытие экрана, «MangaReader»).
@@ -61,6 +101,11 @@ object BrowserEngine {
         fun onTabUpdated(tab: Tab)
         fun onInstallPrompt(name: String, permissions: List<String>, sites: Int, decide: (Boolean) -> Unit)
         fun onDownloadStarted()
+        fun onBackgroundTabOpened(tab: Tab)
+        fun onContextMenu(tab: Tab, element: GeckoSession.ContentDelegate.ContextElement)
+        fun onPrompt(tab: Tab, request: PromptRequest)
+        fun onSelectionAction(tab: Tab, selection: GeckoSession.SelectionActionDelegate.Selection)
+        fun onSelectionHide(tab: Tab)
     }
 
     private lateinit var app: Context
@@ -139,6 +184,40 @@ object BrowserEngine {
         enforce()
         listener?.onTabsChanged()
         return tab
+    }
+
+    /**
+     * Фоновая вкладка: адрес известен, но сессия не открывается и страница
+     * не загружается, пока пользователь не переключится на неё. Активная
+     * вкладка не меняется.
+     */
+    fun openBackgroundTab(url: String): Tab {
+        val tab = Tab()
+        tab.url = url
+        tabs += tab
+        enforce()
+        listener?.onTabsChanged()
+        listener?.onBackgroundTabOpened(tab)
+        return tab
+    }
+
+    /**
+     * target="_blank"/window.open: новая вкладка в фоне с живой сессией, чтобы
+     * window.open() у сайта оставался рабочим. Страница загружается в фоне и
+     * остаётся доступной в списке вкладок; активная вкладка не меняется.
+     */
+    private fun createBackgroundSession(uri: String): GeckoSession {
+        val t = Tab()
+        t.url = uri
+        t.lastUsed = SystemClock.elapsedRealtime()
+        val ns = GeckoSession()
+        setup(t, ns)
+        t.session = ns
+        tabs += t
+        enforce()
+        listener?.onTabsChanged()
+        listener?.onBackgroundTabOpened(t)
+        return ns
     }
 
     fun select(i: Int) {
@@ -252,26 +331,32 @@ object BrowserEngine {
                 listener?.onTabUpdated(tab)
             }
 
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: org.mozilla.geckoview.WebRequestError,
+            ): GeckoResult<String>? {
+                Log.w(TAG, "load error $uri: category=${error.category} code=${error.code} msg=${error.message}")
+                return null
+            }
+
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
                 if (session !== tab.session) return
                 tab.canGoForward = canGoForward
                 listener?.onTabUpdated(tab)
             }
 
-            // target=_blank, window.open — новая вкладка; сессию открывает движок
+            // target=_blank, window.open — фоновая вкладка с живой сессией
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
-                val t = Tab()
-                val ns = GeckoSession()
-                setup(t, ns)
-                t.session = ns
-                t.url = uri
-                tabs += t
-                makeActive(tabs.lastIndex)
+                val result = GeckoResult<GeckoSession>()
                 main.post {
-                    enforce()
-                    listener?.onTabsChanged()
+                    if (session !== tab.session || !foreground || listener == null) {
+                        result.complete(null)
+                        return@post
+                    }
+                    result.complete(createBackgroundSession(uri))
                 }
-                return GeckoResult.fromValue(ns)
+                return result
             }
         }
         s.contentDelegate = object : GeckoSession.ContentDelegate {
@@ -288,6 +373,18 @@ object BrowserEngine {
             override fun onKill(session: GeckoSession) = lost(tab, session, "killed by the system")
 
             override fun onCrash(session: GeckoSession) = lost(tab, session, "crashed")
+
+            override fun onContextMenu(
+                session: GeckoSession,
+                screenX: Int,
+                screenY: Int,
+                element: GeckoSession.ContentDelegate.ContextElement,
+            ) {
+                main.post {
+                    if (session !== tab.session || !foreground) return@post
+                    listener?.onContextMenu(tab, element)
+                }
+            }
 
             // всё, что движок отдаёт на скачивание: ссылка, перенаправление, POST, blob
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -319,6 +416,202 @@ object BrowserEngine {
             override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
                 if (session === tab.session) tab.state = sessionState
             }
+        }
+        s.promptDelegate = object : GeckoSession.PromptDelegate {
+            override fun onChoicePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ChoicePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onAlertPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.AlertPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onTextPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.TextPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onButtonPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ButtonPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onBeforeUnloadPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.BeforeUnloadPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onRepostConfirmPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.RepostConfirmPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onPopupPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.PopupPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onFilePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FilePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onDateTimePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.DateTimePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            override fun onColorPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ColorPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> = routePrompt(tab, session, prompt)
+
+            // Неподдерживаемые запросы сразу отклоняются, чтобы страница не ждала ответа.
+            override fun onAuthPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.AuthPrompt,
+            ) = rejectPrompt(prompt)
+
+            override fun onFolderUploadPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FolderUploadPrompt,
+            ) = rejectPrompt(prompt)
+
+            override fun onWebAuthnRelatedOriginPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.WebAuthnRelatedOriginPrompt,
+            ) = rejectPrompt(prompt)
+
+            override fun onRedirectPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.RedirectPrompt,
+            ) = rejectPrompt(prompt)
+
+            override fun onSharePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.SharePrompt,
+            ) = rejectPrompt(prompt)
+
+            override fun onLoginSave(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.LoginSaveOption>,
+            ) = rejectPrompt(request)
+
+            override fun onAddressSave(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.AddressSaveOption>,
+            ) = rejectPrompt(request)
+
+            override fun onRequestCertificate(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.CertificateRequest,
+            ) = rejectPrompt(request)
+
+            override fun onCreditCardSave(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.CreditCardSaveOption>,
+            ) = rejectPrompt(request)
+
+            override fun onLoginSelect(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.LoginSelectOption>,
+            ) = rejectPrompt(request)
+
+            override fun onSelectIdentityCredentialProvider(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.IdentityCredential.ProviderSelectorPrompt,
+            ) = rejectPrompt(request)
+
+            override fun onSelectIdentityCredentialAccount(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.IdentityCredential.AccountSelectorPrompt,
+            ) = rejectPrompt(request)
+
+            override fun onShowPrivacyPolicyIdentityCredential(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.IdentityCredential.PrivacyPolicyPrompt,
+            ) = rejectPrompt(request)
+
+            override fun onCreditCardSelect(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.CreditCardSelectOption>,
+            ) = rejectPrompt(request)
+
+            override fun onAddressSelect(
+                session: GeckoSession,
+                request: GeckoSession.PromptDelegate.AutocompleteRequest<org.mozilla.geckoview.Autocomplete.AddressSelectOption>,
+            ) = rejectPrompt(request)
+        }
+        s.selectionActionDelegate = object : GeckoSession.SelectionActionDelegate {
+            override fun onShowActionRequest(
+                session: GeckoSession,
+                selection: GeckoSession.SelectionActionDelegate.Selection,
+            ) {
+                main.post {
+                    if (session !== tab.session || !foreground || listener == null) {
+                        runCatching { selection.hide() }
+                        return@post
+                    }
+                    runCatching { listener?.onSelectionAction(tab, selection) }
+                        .onFailure { runCatching { selection.hide() } }
+                }
+            }
+
+            override fun onHideAction(session: GeckoSession, reason: Int) {
+                main.post {
+                    if (session !== tab.session) return@post
+                    listener?.onSelectionHide(tab)
+                }
+            }
+        }
+    }
+
+    /** Показать поддерживаемый prompt в BrowserActivity или отменить, если экрана нет. */
+    private fun routePrompt(
+        tab: Tab,
+        session: GeckoSession,
+        prompt: GeckoSession.PromptDelegate.BasePrompt,
+    ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        main.post {
+            if (session !== tab.session || !foreground || listener == null) {
+                cancelPrompt(prompt, result)
+                return@post
+            }
+            runCatching { listener?.onPrompt(tab, PromptRequest(prompt, result)) }
+                .onFailure { cancelPrompt(prompt, result) }
+        }
+        return result
+    }
+
+    /** Неподдерживаемый запрос: отклонить в главном потоке. */
+    private fun rejectPrompt(
+        prompt: GeckoSession.PromptDelegate.BasePrompt,
+    ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        main.post { cancelPrompt(prompt, result) }
+        return result
+    }
+
+    private fun cancelPrompt(
+        prompt: GeckoSession.PromptDelegate.BasePrompt,
+        result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>,
+    ) {
+        if (prompt.isComplete) {
+            Log.w(TAG, "cancelPrompt ignored: prompt already complete")
+            return
+        }
+        val response: GeckoSession.PromptDelegate.PromptResponse? =
+            runCatching { prompt.dismiss() }.getOrElse { e ->
+                Log.w(TAG, "cancelPrompt: dismiss failed", e)
+                return
+            }
+        if (response != null) {
+            result.complete(response)
+        } else {
+            Log.w(TAG, "cancelPrompt: dismiss returned null; result left untouched")
         }
     }
 

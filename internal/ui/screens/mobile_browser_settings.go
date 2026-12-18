@@ -63,6 +63,11 @@ func newMobileBrowserCard(svc *app.Services, win fyne.Window, notify func(string
 	})
 	toolbar.SetSelected(toolbarLabels[app.MobileBrowserSettings(st).Toolbar])
 
+	swipeUp := widget.NewCheck(i18n.T("browser.swipe_up"), func(on bool) {
+		app.SetBrowserSwipeUp(st, on)
+	})
+	swipeUp.SetChecked(app.BrowserSwipeUp(st))
+
 	clear := func(kind, title, text string) func() {
 		return func() {
 			Confirm(title, text, i18n.T("browser.clear"), func(ok bool) {
@@ -86,5 +91,5 @@ func newMobileBrowserCard(svc *app.Services, win fyne.Window, notify func(string
 		widget.NewFormItem(i18n.T("browser.toolbar"), toolbar),
 	)
 	return widget.NewCard(i18n.T("browser.title"), "", container.NewVBox(
-		cardNote(i18n.T("browser.note")), form, clearCookies, clearHistory))
+		cardNote(i18n.T("browser.note")), form, swipeUp, clearCookies, clearHistory))
 }

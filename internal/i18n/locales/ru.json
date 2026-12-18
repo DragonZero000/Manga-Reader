@@ -286,6 +286,7 @@
   "browser.toolbar": "Панель браузера",
   "browser.toolbar.bottom": "Снизу",
   "browser.toolbar.top": "Сверху",
+  "browser.swipe_up": "Смахивание вверх открывает вкладку",
   "browser.clear": "Очистить",
   "browser.clear_cookies": "Очистить cookies и данные сайтов",
   "browser.clear_cookies.confirm": "Очистить cookies и данные сайтов?",

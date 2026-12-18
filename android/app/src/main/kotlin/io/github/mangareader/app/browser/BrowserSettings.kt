@@ -10,6 +10,8 @@ data class BrowserSettings(
     val toolbarTop: Boolean = false,
     /** Язык приложения ("en", "ru"): интерфейс браузера и язык страниц; пусто — язык системы. */
     val lang: String = "",
+    /** Свайп вверх по снекбару новой вкладки переключает на неё (по умолчанию включено). */
+    val swipeUp: Boolean = true,
 ) {
     /** Домашняя страница; пусто — пустая вкладка. */
     fun homeUrl(): String = home.ifBlank { "about:blank" }
@@ -34,6 +36,7 @@ data class BrowserSettings(
                     search = o.optString("search").ifBlank { DEFAULT_SEARCH },
                     toolbarTop = o.optString("toolbar") == "top",
                     lang = o.optString("lang"),
+                    swipeUp = o.optBoolean("swipeUp", true),
                 )
             }.getOrNull()
         }

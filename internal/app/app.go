@@ -93,10 +93,28 @@ const (
 	// mobilebrowser.Engines) и положение панели (Android).
 	KeyBrowserSearch  = "browser.search"
 	KeyBrowserToolbar = "browser.toolbar"
+	// KeyBrowserSwipeUp — свайп вверх по снекбару новой вкладки открывает её
+	// («1» по умолчанию, «0» — только закрывает снекбар).
+	KeyBrowserSwipeUp = "browser.swipe_up"
 	// KeyBrowserClear — запрошенные очистки через запятую (browser.ClearCookies,
 	// browser.ClearHistory); выполняются при следующем запуске браузера.
 	KeyBrowserClear = "browser.clear"
 )
+
+// BrowserSwipeUp — включён ли свайп вверх по снекбару для перехода на новую
+// вкладку; отсутствующее или неизвестное значение — включено.
+func BrowserSwipeUp(s storage.Settings) bool {
+	return s.String(KeyBrowserSwipeUp, "1") != "0"
+}
+
+// SetBrowserSwipeUp сохраняет настройку свайпа вверх по снекбару.
+func SetBrowserSwipeUp(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeyBrowserSwipeUp, v)
+}
 
 // Режим запуска поиска.
 const (
@@ -566,6 +584,7 @@ func MobileBrowserSettings(s storage.Settings) mobilebrowser.Settings {
 		Search:  mobilebrowser.EngineTemplate(s.String(KeyBrowserSearch, "")),
 		Toolbar: toolbar,
 		Lang:    i18n.Lang(),
+		SwipeUp: BrowserSwipeUp(s),
 	}
 }
 

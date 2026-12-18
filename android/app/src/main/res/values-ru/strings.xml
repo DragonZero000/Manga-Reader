@@ -4,6 +4,17 @@
     <string name="cancel">Отмена</string>
     <string name="close">Закрыть</string>
     <string name="remove">Удалить</string>
+    <string name="ok">ОК</string>
+    <string name="done">Готово</string>
+    <string name="copy">Копировать</string>
+    <string name="share">Поделиться</string>
+    <string name="stay">Остаться</string>
+    <string name="leave">Уйти</string>
+    <string name="continue_action">Продолжить</string>
+    <string name="copied">Скопировано</string>
+    <string name="cut">Вырезать</string>
+    <string name="paste">Вставить</string>
+    <string name="select_all">Выделить всё</string>
 
     <string name="address_hint">Адрес или поиск</string>
     <string name="menu_new_tab">Новая вкладка</string>
@@ -48,4 +59,26 @@
     <string name="cleared">Очищено</string>
     <string name="clear_failed">Не удалось очистить: %1$s</string>
     <string name="share_chooser">Поделиться</string>
+
+    <string name="new_tab_opened">Новая вкладка открыта</string>
+    <string name="go">Перейти</string>
+
+    <string name="ctx_open_new_tab">Открыть в новой вкладке</string>
+    <string name="ctx_copy_link">Копировать ссылку</string>
+    <string name="ctx_copy_link_text">Копировать текст ссылки</string>
+    <string name="ctx_open_image_new_tab">Открыть изображение в новой вкладке</string>
+    <string name="ctx_copy_image_address">Копировать адрес изображения</string>
+    <string name="ctx_copy_image">Копировать изображение</string>
+    <string name="copy_image_failed">Не удалось скопировать изображение</string>
+
+    <string name="leave_page_message">Покинуть страницу?</string>
+    <string name="repost_confirm_message">Отправить форму ещё раз?</string>
+    <string name="color_prompt_title">Выберите цвет</string>
+    <string name="color_hex_hint">HEX, например #ff8800</string>
+    <string name="color_invalid">Укажите цвет в формате #rrggbb</string>
+    <string name="pick_date">Выберите дату</string>
+    <string name="pick_time">Выберите время</string>
+    <string name="clip_link">Ссылка</string>
+    <string name="clip_image">Изображение</string>
+    <string name="clip_selection">Текст</string>
 </resources>
