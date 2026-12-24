@@ -86,3 +86,51 @@ Java_io_github_mangareader_app_browser_GoBridge_nativeOnDownloaded(JNIEnv *env, 
 	free(r);
 	free(p);
 }
+
+// Обозначение наличия (Kotlin AvailabilityBridge → Go).
+extern char *goMbAvailabilityState(void);
+extern char *goMbAvailabilityWorks(void);
+extern char *goMbAvailabilityPage(const char *url);
+extern int goMbAvailabilityOpen(const char *key);
+
+static jstring takeCString(JNIEnv *env, char *s) {
+	if (s == NULL) return NULL;
+	jstring r = (*env)->NewStringUTF(env, s);
+	free(s);
+	return r;
+}
+
+static char *toCString(JNIEnv *env, jstring s) {
+	if (s == NULL) return strdup("");
+	const char *p = (*env)->GetStringUTFChars(env, s, NULL);
+	if (p == NULL) return strdup("");
+	char *r = strdup(p);
+	(*env)->ReleaseStringUTFChars(env, s, p);
+	return r;
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_mangareader_app_browser_GoBridge_nativeAvailabilityState(JNIEnv *env, jclass cls) {
+	return takeCString(env, goMbAvailabilityState());
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_mangareader_app_browser_GoBridge_nativeAvailabilityWorks(JNIEnv *env, jclass cls) {
+	return takeCString(env, goMbAvailabilityWorks());
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_mangareader_app_browser_GoBridge_nativeAvailabilityPage(JNIEnv *env, jclass cls, jstring url) {
+	char *u = toCString(env, url);
+	char *r = goMbAvailabilityPage(u);
+	free(u);
+	return takeCString(env, r);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_github_mangareader_app_browser_GoBridge_nativeAvailabilityOpen(JNIEnv *env, jclass cls, jstring key) {
+	char *k = toCString(env, key);
+	int ok = goMbAvailabilityOpen(k);
+	free(k);
+	return ok ? JNI_TRUE : JNI_FALSE;
+}

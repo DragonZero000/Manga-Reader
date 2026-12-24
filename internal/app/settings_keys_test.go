@@ -9,6 +9,61 @@ import (
 	"mangareader/internal/storage"
 )
 
+func TestBrowserAvailability(t *testing.T) {
+	s := storage.NewMemSettings()
+	// значения по умолчанию
+	if !BrowserAvailabilityShow(s) || !BrowserAvailabilityCurrentPage(s) || BrowserAvailabilityTitleMatch(s) {
+		t.Fatal("дефолты показателей наличия")
+	}
+	if BrowserAvailabilityStyle(s) != AvailabilityStyleIconText || BrowserAvailabilityClick(s) != AvailabilityClickCard {
+		t.Fatal("дефолты вида и клика")
+	}
+	if BrowserAvailabilityBlacklist(s) != "" {
+		t.Fatal("чёрный список по умолчанию пуст")
+	}
+	got := AvailabilitySettings(s)
+	if !got.Show || !got.CurrentPage || got.TitleMatch || got.Style != AvailabilityStyleIconText ||
+		got.Click != AvailabilityClickCard || len(got.Domains) != 0 || got.Label == "" {
+		t.Fatalf("AvailabilitySettings по умолчанию: %+v", got)
+	}
+
+	SetBrowserAvailabilityShow(s, false)
+	SetBrowserAvailabilityStyle(s, AvailabilityStyleIcon)
+	SetBrowserAvailabilityCurrentPage(s, false)
+	SetBrowserAvailabilityTitleMatch(s, true)
+	SetBrowserAvailabilityClick(s, AvailabilityClickApp)
+	SetBrowserAvailabilityBlacklist(s, "site.example\nhttps://Example.org/x")
+	if s.String(KeyBrowserAvailabilityShow, "") != "0" || s.String(KeyBrowserAvailabilityStyle, "") != "icon" ||
+		s.String(KeyBrowserAvailabilityCurrentPage, "") != "0" || s.String(KeyBrowserAvailabilityTitleMatch, "") != "1" ||
+		s.String(KeyBrowserAvailabilityClick, "") != "app" {
+		t.Fatalf("сохранение значений: %+v", s)
+	}
+	got = AvailabilitySettings(s)
+	if got.Show || got.Style != AvailabilityStyleIcon || got.CurrentPage || !got.TitleMatch ||
+		got.Click != AvailabilityClickApp || len(got.Domains) != 2 {
+		t.Fatalf("AvailabilitySettings после смены: %+v", got)
+	}
+
+	// неизвестные значения — дефолты
+	for k, v := range map[string]string{
+		KeyBrowserAvailabilityShow:        "что-то",
+		KeyBrowserAvailabilityStyle:       "bad",
+		KeyBrowserAvailabilityCurrentPage: "maybe",
+		KeyBrowserAvailabilityTitleMatch:  "true",
+		KeyBrowserAvailabilityClick:       "other",
+	} {
+		s.SetString(k, v)
+	}
+	if !BrowserAvailabilityShow(s) || BrowserAvailabilityStyle(s) != AvailabilityStyleIconText ||
+		!BrowserAvailabilityCurrentPage(s) || BrowserAvailabilityTitleMatch(s) ||
+		BrowserAvailabilityClick(s) != AvailabilityClickCard {
+		t.Fatal("неизвестные значения должны давать значения по умолчанию")
+	}
+	if s.String(KeyBrowserAvailabilityBlacklist, "") == "" {
+		t.Fatal("чёрный список потерян")
+	}
+}
+
 func TestSearchMode(t *testing.T) {
 	s := storage.NewMemSettings()
 	if m := SearchMode(s); m != SearchModeDynamic {

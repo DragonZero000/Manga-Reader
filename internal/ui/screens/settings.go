@@ -64,6 +64,9 @@ type Settings struct {
 	browser       *browserCard // nil — встроенного браузера нет
 	// mobileBrowser — раздел «Браузер» на Android (nil — нет)
 	mobileBrowser *widget.Card
+	mobileAvail   *availabilityControls
+	// browserAvail — блок «Обозначение наличия» на Windows
+	browserAvail *availabilityControls
 	// coverSize — «Кэш обложек: N МБ», coverClear — «Очистить»;
 	// coverSeq отбрасывает устаревшие подсчёты, clearing — идёт очистка.
 	coverSize  *widget.Label
@@ -116,10 +119,12 @@ func NewSettings(a fyne.App, win fyne.Window, svc *app.Services, notify func(str
 	}
 	if svc.Browser != nil {
 		s.browser = newBrowserCard(svc, win, notify)
+		s.browserAvail = s.browser.avail
 		cards.Add(s.browser.card)
 	}
 	if svc.MobileBrowser {
-		s.mobileBrowser = newMobileBrowserCard(svc, win, notify)
+		card, avail := newMobileBrowserCard(svc, win, notify)
+		s.mobileBrowser, s.mobileAvail = card, avail
 		cards.Add(s.mobileBrowser)
 	}
 	cards.Add(aboutCard)
@@ -690,6 +695,38 @@ func (s *Settings) SetBrowserRunning(running bool) {
 	if s.browser != nil {
 		s.browser.SetRunning(running)
 	}
+}
+
+// availability возвращает блок «Обозначение наличия» текущей платформы.
+func (s *Settings) availability() *availabilityControls {
+	if s.browserAvail != nil {
+		return s.browserAvail
+	}
+	return s.mobileAvail
+}
+
+// AvailabilityShowCheck — флажок «Показывать обозначение наличия» (для тестов).
+func (s *Settings) AvailabilityShowCheck() *widget.Check { return s.availability().show }
+
+// AvailabilityStyleSelect — выбор «Вид обозначения» (для тестов).
+func (s *Settings) AvailabilityStyleSelect() *widget.Select { return s.availability().style }
+
+// AvailabilityCurrentPageCheck — флажок «Плашка и бейдж текущей страницы» (для тестов).
+func (s *Settings) AvailabilityCurrentPageCheck() *widget.Check {
+	return s.availability().currentPage
+}
+
+// AvailabilityTitleMatchCheck — флажок «Сопоставлять по названию…» (для тестов).
+func (s *Settings) AvailabilityTitleMatchCheck() *widget.Check {
+	return s.availability().titleMatch
+}
+
+// AvailabilityClickSelect — выбор «Клик по обозначению» (для тестов).
+func (s *Settings) AvailabilityClickSelect() *widget.Select { return s.availability().click }
+
+// AvailabilityBlacklistEntry — поле «Сайты без обозначения» (для тестов).
+func (s *Settings) AvailabilityBlacklistEntry() *widget.Entry {
+	return s.availability().blacklist
 }
 
 // BrowserCard — раздел «Браузер» (nil — нет); для тестов.

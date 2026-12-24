@@ -3,6 +3,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/url"
 	"path/filepath"
@@ -302,6 +303,13 @@ func (s *Shell) setupBrowser(a fyne.App) {
 		fyne.Do(s.library.RequestScan)
 	}, nil)
 	b.SetOnState(func(running bool) { fyne.Do(func() { s.settings.SetBrowserRunning(running) }) })
+	// обозначение наличия произведений библиотеки в расширении Firefox
+	b.SetAvailability(s.svc.Availability)
+	b.SetOpenWorkHandler(func(key string) {
+		if err := s.OpenWorkByKey(key); err != nil {
+			log.Printf("browser: availability open: %v", err)
+		}
+	})
 	s.addOnStopped(b.Close)
 }
 
@@ -326,6 +334,9 @@ func (s *Shell) setupMobileBrowser() {
 		s.svc.OnDownloaded(rel, page)
 		fyne.Do(s.library.RequestScan)
 	})
+	// обозначение наличия: content script Android (через JNI) и нативный
+	// тулбар/плашка обращаются к индексу и открывают карточку через Shell
+	mobilebrowser.SetAvailability(s.svc.Availability, s.OpenWorkByKey)
 }
 
 // attachBrowser передаёт браузеру главное окно, к которому привязываются его
@@ -586,6 +597,66 @@ func (s *Shell) SearchFor(text string) {
 	s.Details.Close()
 	s.Tabs.Select(s.searchTab)
 	s.search.SetQuery(text)
+}
+
+// ShowApp выводит главное окно приложения на передний план (Windows — через
+// владельца окон браузера; Android активность выводит Kotlin-мост). Вызывать
+// из UI-потока.
+func (s *Shell) ShowApp() {
+	if s.svc.Browser != nil {
+		s.svc.Browser.BringToFront()
+	}
+	if s.Window != nil {
+		s.Window.RequestFocus()
+	}
+}
+
+// OpenWorkByKey открывает карточку произведения по ключу из фонового потока
+// (мост расширения Firefox, JNI Android): ключ проверяется по текущему
+// индексу наличия и списку библиотеки, карточка открывается в UI-потоке
+// через fyne.Do, главное окно выводится на передний план. Неизвестный ключ
+// отклоняется без открытия карточки.
+func (s *Shell) OpenWorkByKey(key string) error {
+	if s.svc.Availability == nil {
+		return fmt.Errorf("availability service is unavailable")
+	}
+	entry, ok := s.svc.Availability.OpenTarget(key)
+	if !ok {
+		return fmt.Errorf("work %q is not in the library", key)
+	}
+	k, err := model.ParseKey(entry.Key)
+	if err != nil {
+		return fmt.Errorf("work %q: %w", key, err)
+	}
+	g, ok := s.svc.Library.Get(k)
+	if !ok {
+		return fmt.Errorf("work %q is not in the library", entry.Key)
+	}
+	do := s.do
+	if do == nil {
+		do = fyne.Do
+	}
+	do(func() {
+		s.Reader.Close()
+		s.Details.Open(g)
+		s.ShowApp()
+	})
+	return nil
+}
+
+// HandleAvailabilityClick выполняет действие клика по обозначению наличия:
+// при настройке «Переключиться в приложение» просто выводит приложение на
+// передний план без карточки, иначе открывает карточку произведения key.
+func (s *Shell) HandleAvailabilityClick(key string) error {
+	if app.BrowserAvailabilityClick(s.svc.Settings) == app.AvailabilityClickApp {
+		do := s.do
+		if do == nil {
+			do = fyne.Do
+		}
+		do(s.ShowApp)
+		return nil
+	}
+	return s.OpenWorkByKey(key)
 }
 
 // tabContent — содержимое вкладки в простом контейнере. Вкладки показывают

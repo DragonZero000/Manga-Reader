@@ -43,8 +43,9 @@ type Source struct {
 	stMu     sync.RWMutex
 	st       storage.Storage // nil — папка не выбрана (Android)
 	scanner  *Scanner
-	observer Observer    // nil — нет
-	overlay  Overlay     // nil — без наложения пользователя
+	observer   Observer    // nil — нет
+	changeHook func()      // nil — нет; вызывается после изменения списка галерей
+	overlay    Overlay     // nil — без наложения пользователя
 	solid    *SolidCache // nil — solid-RAR читается без кэша распаковки
 
 	scanMu sync.Mutex // занят на время сканирования
@@ -121,6 +122,7 @@ func (s *Source) SetStorage(st storage.Storage) {
 			log.Printf("index: removing %s: %v", g.Key, err)
 		}
 	}
+	s.changed()
 }
 
 // SetObserver подписывает o на успешные сканирования и удаления (nil —
@@ -131,6 +133,24 @@ func (s *Source) SetObserver(o Observer) {
 	s.stMu.Lock()
 	s.observer = o
 	s.stMu.Unlock()
+}
+
+// SetChangeHook задаёт функцию, вызываемую после каждого изменения списка
+// галерей (сканирование, загрузка каталога, смена папки, удаление, правка
+// наложения). Вызывается без блокировки списка — можно читать Galleries.
+func (s *Source) SetChangeHook(f func()) {
+	s.stMu.Lock()
+	s.changeHook = f
+	s.stMu.Unlock()
+}
+
+func (s *Source) changed() {
+	s.stMu.RLock()
+	f := s.changeHook
+	s.stMu.RUnlock()
+	if f != nil {
+		f()
+	}
 }
 
 func (s *Source) getObserver() Observer {
@@ -210,6 +230,7 @@ func (s *Source) Delete(k model.Key, permanent bool) error {
 	if o := s.getObserver(); o != nil {
 		o.Deleted(k.ID)
 	}
+	s.changed()
 	return nil
 }
 
@@ -251,6 +272,7 @@ func (s *Source) LoadCatalog() ScanResult {
 	s.mu.Lock()
 	s.galleries, s.byKey = res.Galleries, byKey
 	s.mu.Unlock()
+	s.changed()
 	log.Printf("catalog: loaded %d galleries and %d errors in %v",
 		len(res.Galleries), len(res.Errors), time.Since(start).Round(time.Millisecond))
 	return res
@@ -304,6 +326,7 @@ func (s *Source) Scan(ctx context.Context) (ScanResult, error) {
 	for _, w := range res.Warnings {
 		log.Printf("library: %s", w)
 	}
+	s.changed()
 	return res, nil
 }
 

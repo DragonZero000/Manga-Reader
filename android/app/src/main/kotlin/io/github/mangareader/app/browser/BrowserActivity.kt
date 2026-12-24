@@ -12,10 +12,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.InputType
@@ -30,6 +33,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -46,6 +50,7 @@ import org.mozilla.geckoview.WebExtensionController
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
@@ -68,9 +73,34 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
     private lateinit var toolbar: BrowserToolbar
     private lateinit var snackbar: BrowserSnackbar
     private lateinit var overlayView: FrameLayout
+    private lateinit var availabilityPlate: LinearLayout
+    private lateinit var availabilityPlateIcon: ImageView
+    private lateinit var availabilityPlateText: TextView
+    private var availabilityPlateBg: GradientDrawable? = null
     private var toolbarTop = false
     private var attached: GeckoSession? = null // сессия, подключённая к виду
     private var activeTabRef: Tab? = null
+
+    // Обозначение наличия текущей страницы: приходит из Go через JNI.
+    private var availabilityKey = ""
+    private var availabilityLabel = ""
+    private var availabilityClick = "card"
+    private var availabilityStyle = "icon_text"
+    // availableVisible — иконка в панели видна (обозначение включено для
+    // страницы и сайт не в чёрном списке); availabilityShown — есть
+    // совпадение с библиотекой (заполненная иконка и плашка).
+    private var availabilityVisible = false
+    private var availabilityShown = false
+    private var availabilityToken = 0
+    private var lastAvailabilityUrl = ""
+    private var availabilityUrl = ""
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val availabilityTicker = object : Runnable {
+        override fun run() {
+            refreshAvailability()
+            uiHandler.postDelayed(this, 1000)
+        }
+    }
 
     // Очередь всплывающих карточек: одновременно показывается одна.
     private inner class UiTask(
@@ -130,13 +160,32 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
         intent?.getStringExtra("tree")?.takeIf { it.isNotBlank() }?.let { BrowserEngine.tree = it }
         if (created || toolbarTop != BrowserEngine.settings.toolbarTop) layout()
         snackbar.updateStrings()
-        val url = intent?.getStringExtra("url").orEmpty()
+        scheduleOpenFromIntent()
+    }
+
+    /**
+     * Открыть вкладку из Intent, когда встроенное расширение готово (без
+     * перезагрузки страницы после старта). Если расширение уже готово —
+     * вкладка создаётся сразу.
+     */
+    private fun scheduleOpenFromIntent() {
+        BrowserEngine.whenAvailabilityReady {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                openFromIntent()
+            }
+        }
+    }
+
+    private fun openFromIntent() {
+        val cur = intent
+        val url = cur?.getStringExtra("url").orEmpty()
         when {
             url.isNotBlank() -> BrowserEngine.newTab(url)
             BrowserEngine.tabs.isEmpty() -> BrowserEngine.newTab(null)
         }
         // адрес обработан: при пересоздании экрана не открывать его снова
-        intent?.removeExtra("url")
+        cur?.removeExtra("url")
     }
 
     private fun layout() {
@@ -171,11 +220,54 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
         val lp = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
         lp.setMargins(dp(12), 0, dp(12), dp(12))
         overlayView.addView(snackbar, lp)
+        availabilityPlate = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            availabilityPlateBg = GradientDrawable().apply {
+                setColor(Color.rgb(22, 163, 74))
+                cornerRadius = dp(10).toFloat()
+            }
+            background = availabilityPlateBg
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { handleAvailabilityClick() }
+        }
+        availabilityPlateIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_availability_filled)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        availabilityPlate.addView(availabilityPlateIcon, LinearLayout.LayoutParams(dp(20), dp(20)))
+        availabilityPlateText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setSingleLine()
+        }
+        val plateTextLp = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) }
+        availabilityPlate.addView(availabilityPlateText, plateTextLp)
+        val plateLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.BOTTOM)
+        plateLp.setMargins(dp(12), 0, dp(12), dp(12))
+        overlayView.addView(availabilityPlate, plateLp)
         if (oldCard != null && !oldCard.isClosed()) {
             overlayView.addView(oldCard, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         setContentView(root)
-        overlayView.post { positionSnackbar() }
+        overlayView.post {
+            positionSnackbar()
+            positionAvailabilityPlate()
+        }
+        applyAvailabilityView()
+    }
+
+    private fun positionAvailabilityPlate() {
+        if (!::availabilityPlate.isInitialized) return
+        val lp = availabilityPlate.layoutParams as? FrameLayout.LayoutParams ?: return
+        lp.gravity = Gravity.END or Gravity.BOTTOM
+        lp.rightMargin = dp(12)
+        lp.bottomMargin = if (BrowserEngine.settings.toolbarTop) dp(16) else toolbar.height + dp(12)
+        availabilityPlate.layoutParams = lp
     }
 
     private fun detach(view: View) {
@@ -191,14 +283,19 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
 
     override fun onStart() {
         super.onStart()
+        BrowserEngine.hostActivity = WeakReference(this)
         BrowserEngine.listener = this
         DownloadManager.onChange = null
         BrowserEngine.setForeground(true)
         activeTabRef = null
         attach()
+        refreshAvailability()
+        uiHandler.removeCallbacks(availabilityTicker)
+        uiHandler.postDelayed(availabilityTicker, 1000)
     }
 
     override fun onStop() {
+        uiHandler.removeCallbacks(availabilityTicker)
         clearCards()
         if (!filePickerActive && !captureActive) {
             pendingFileRequest?.cancel()
@@ -216,6 +313,7 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(availabilityTicker)
         pendingFileRequest?.cancel()
         pendingFileRequest = null
         clearPendingCapture(deleteFile = true)
@@ -250,7 +348,89 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
 
     private fun refresh() {
         val tab = BrowserEngine.activeTab()
-        toolbar.show(tab, BrowserEngine.tabs.size, tab != null && BrowserEngine.bookmarks.contains(tab.url))
+        val url = tab?.url.orEmpty()
+        if (url != lastAvailabilityUrl) {
+            lastAvailabilityUrl = url
+            refreshAvailability()
+        }
+        toolbar.show(
+            tab,
+            BrowserEngine.tabs.size,
+            tab != null && BrowserEngine.bookmarks.contains(tab.url),
+            availabilityVisible,
+            availabilityShown,
+        )
+        applyAvailabilityView()
+    }
+
+    /** Обновить обозначение наличия текущей страницы (адрес → Go через JNI). */
+    private fun refreshAvailability() {
+        val url = BrowserEngine.activeTab()?.url.orEmpty()
+        if (url != availabilityUrl) {
+            availabilityUrl = url
+            applyAvailability(AvailabilityStatus())
+        }
+        val token = ++availabilityToken
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            applyAvailability(AvailabilityStatus())
+            return
+        }
+        AvailabilityBridge.pageStatus(url) { status ->
+            if (token == availabilityToken) applyAvailability(status)
+        }
+    }
+
+    private fun applyAvailability(status: AvailabilityStatus) {
+        availabilityKey = status.key
+        availabilityLabel = status.label.ifBlank { s(R.string.availability_in_library) }
+        availabilityClick = status.click.ifBlank { "card" }
+        availabilityStyle = status.style.ifBlank { "icon_text" }
+        availabilityVisible = status.visible
+        availabilityShown = status.show && availabilityKey.isNotBlank()
+        refreshVisibilityOnly()
+    }
+
+    /** Перерисовать бейдж и плашку без нового запроса к Go. */
+    private fun refreshVisibilityOnly() {
+        toolbar.show(
+            BrowserEngine.activeTab(),
+            BrowserEngine.tabs.size,
+            BrowserEngine.activeTab()?.let { BrowserEngine.bookmarks.contains(it.url) } == true,
+            availabilityVisible,
+            availabilityShown,
+        )
+        applyAvailabilityView()
+    }
+
+    private fun applyAvailabilityView() {
+        if (!::availabilityPlate.isInitialized) return
+        if (availabilityShown) {
+            val iconOnly = availabilityStyle == "icon"
+            availabilityPlateText.text = availabilityLabel
+            availabilityPlateText.visibility = if (iconOnly) View.GONE else View.VISIBLE
+            if (iconOnly) {
+                // «только значок»: без зелёного овала/плашки, остаётся лишь иконка
+                availabilityPlate.background = null
+                availabilityPlate.setPadding(dp(2), dp(2), dp(2), dp(2))
+            } else {
+                availabilityPlate.background = availabilityPlateBg
+                availabilityPlate.setPadding(dp(10), dp(8), dp(10), dp(8))
+            }
+            availabilityPlate.visibility = View.VISIBLE
+            positionAvailabilityPlate()
+        } else {
+            availabilityPlate.visibility = View.GONE
+        }
+    }
+
+    /** Клик по плашке или бейджу текущей страницы. */
+    private fun handleAvailabilityClick() {
+        if (!availabilityShown || availabilityKey.isBlank()) return
+        if (availabilityClick == "app") {
+            showReader()
+            return
+        }
+        AvailabilityBridge.openWork(availabilityKey)
     }
 
     // --- BrowserEngine.Listener ---
@@ -1304,6 +1484,7 @@ class BrowserActivity : Activity(), BrowserEngine.Listener, BrowserToolbar.Actio
     }
 
     override fun onReader() = showReader()
+    override fun onAvailability() = handleAvailabilityClick()
 
     override fun onBookmark() {
         val tab = BrowserEngine.activeTab() ?: return

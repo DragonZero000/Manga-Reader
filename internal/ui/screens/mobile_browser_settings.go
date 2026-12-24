@@ -21,7 +21,7 @@ var toolbarKeys = map[string]string{
 // newMobileBrowserCard — раздел «Браузер» на Android: домашняя страница,
 // поисковик, положение панели, очистка данных. Настройки передаются
 // браузеру при каждом открытии.
-func newMobileBrowserCard(svc *app.Services, win fyne.Window, notify func(string)) *widget.Card {
+func newMobileBrowserCard(svc *app.Services, win fyne.Window, notify func(string)) (*widget.Card, *availabilityControls) {
 	st := svc.Settings
 
 	home := widget.NewEntry()
@@ -90,6 +90,8 @@ func newMobileBrowserCard(svc *app.Services, win fyne.Window, notify func(string
 		widget.NewFormItem(i18n.T("browser.search"), search),
 		widget.NewFormItem(i18n.T("browser.toolbar"), toolbar),
 	)
-	return widget.NewCard(i18n.T("browser.title"), "", container.NewVBox(
-		cardNote(i18n.T("browser.note")), form, swipeUp, clearCookies, clearHistory))
+	availSection, avail := newAvailabilitySection(st)
+	card := widget.NewCard(i18n.T("browser.title"), "", container.NewVBox(
+		cardNote(i18n.T("browser.note")), form, swipeUp, availSection, clearCookies, clearHistory))
+	return card, avail
 }

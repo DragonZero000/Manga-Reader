@@ -13,6 +13,22 @@ object GoBridge {
     @JvmStatic
     external fun nativeOnDownloaded(rel: String, page: String)
 
+    /** Состояние обозначения наличия: JSON {version, settings}. */
+    @JvmStatic
+    external fun nativeAvailabilityState(): String?
+
+    /** Снимок индекса наличия: JSON {version, urls, titles, keys}. */
+    @JvmStatic
+    external fun nativeAvailabilityWorks(): String?
+
+    /** Состояние плашки/бейджа для адреса url: JSON {key, label, click, show}. */
+    @JvmStatic
+    external fun nativeAvailabilityPage(url: String): String?
+
+    /** Открыть карточку произведения по ключу из текущего индекса. */
+    @JvmStatic
+    external fun nativeAvailabilityOpen(key: String): Boolean
+
     /** Очистка данных браузера: kinds — «cookies», «history» через запятую. */
     @JvmStatic
     fun clearData(ctx: Context, kinds: String) {

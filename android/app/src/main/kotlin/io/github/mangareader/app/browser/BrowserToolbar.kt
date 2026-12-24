@@ -1,6 +1,5 @@
 package io.github.mangareader.app.browser
 
-import io.github.mangareader.app.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -13,9 +12,11 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import io.github.mangareader.app.R
 
 /**
  * Панель браузера (по мотивам Firefox для Android): адрес/поиск и «обновить»,
@@ -32,6 +33,7 @@ class BrowserToolbar(ctx: Context) : LinearLayout(ctx) {
         fun onReader()
         fun onBookmark()
         fun onMenu(anchor: View)
+        fun onAvailability()
     }
 
     var actions: Actions? = null
@@ -42,6 +44,18 @@ class BrowserToolbar(ctx: Context) : LinearLayout(ctx) {
     private val forward = button("→") { actions?.onForward() }
     private val tabs = button("1") { actions?.onTabs() }
     private val star = button("☆") { actions?.onBookmark() }
+    // Векторная иконка наличия: белый контур, когда произведения нет в
+    // библиотеке, и заполненная зелёная — когда есть.
+    private val availability = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_availability_outline)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        visibility = View.GONE
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { actions?.onAvailability() }
+        contentDescription = Lang.str(context, R.string.availability_not_in_library)
+    }
     private var editing = false
 
     init {
@@ -79,9 +93,16 @@ class BrowserToolbar(ctx: Context) : LinearLayout(ctx) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), dp(4))
             val reader = button("MangaReader") { actions?.onReader() }
-            for (v in listOf(back, forward, tabs, reader, star, button("⋮") { actions?.onMenu(it) })) {
-                // «MangaReader» — шире остальных, чтобы подпись не переносилась
-                addView(v, LayoutParams(0, dp(44), if (v === reader) 2f else 1f))
+            val menu = button("⋮") { actions?.onMenu(it) }
+            for (v in listOf(back, forward, tabs, reader, star, availability, menu)) {
+                // «MangaReader» — шире остальных, чтобы подпись не переносилась;
+                // бейдж наличия занимает только свою ширину
+                val lp = when (v) {
+                    availability -> LayoutParams(dp(44), dp(44))
+                    reader -> LayoutParams(0, dp(44), 2f)
+                    else -> LayoutParams(0, dp(44), 1f)
+                }
+                addView(v, lp)
             }
         }
         tabs.background = GradientDrawable().apply { setStroke(dp(2), Color.WHITE); cornerRadius = dp(6).toFloat() }
@@ -90,8 +111,19 @@ class BrowserToolbar(ctx: Context) : LinearLayout(ctx) {
         addView(row2)
     }
 
-    /** Обновить панель по вкладке. */
-    fun show(tab: Tab?, tabCount: Int, bookmarked: Boolean) {
+    /**
+     * Обновить панель по вкладке.
+     * availabilityVisible — обозначение включено для страницы (иконка видна,
+     * контурная без совпадения); availabilityMatched — произведение есть в
+     * библиотеке (заполненная иконка).
+     */
+    fun show(
+        tab: Tab?,
+        tabCount: Int,
+        bookmarked: Boolean,
+        availabilityVisible: Boolean = false,
+        availabilityMatched: Boolean = false,
+    ) {
         if (!editing) address.setText(tab?.url?.takeIf { it != "about:blank" }.orEmpty())
         back.isEnabled = tab?.canGoBack == true
         back.alpha = if (back.isEnabled) 1f else 0.35f
@@ -99,6 +131,14 @@ class BrowserToolbar(ctx: Context) : LinearLayout(ctx) {
         forward.alpha = if (forward.isEnabled) 1f else 0.35f
         tabs.text = if (tabCount > 99) "∞" else tabCount.toString()
         star.text = if (bookmarked) "★" else "☆"
+        availability.visibility = if (availabilityVisible) View.VISIBLE else View.GONE
+        availability.setImageResource(
+            if (availabilityMatched) R.drawable.ic_availability_filled else R.drawable.ic_availability_outline,
+        )
+        availability.contentDescription = Lang.str(
+            context,
+            if (availabilityMatched) R.string.availability_in_library else R.string.availability_not_in_library,
+        )
         val p = tab?.progress ?: 100
         progress.visibility = if (p in 1..99) View.VISIBLE else View.GONE
         progress.progress = p

@@ -2,11 +2,18 @@
   "manifest_version": 2,
   "name": "__MSG_extName__",
   "description": "__MSG_extDescription__",
-  "version": "1.0",
+  "version": "1.1",
   "default_locale": "en",
   "browser_specific_settings": { "gecko": { "id": "bridge@mangareader.app" } },
-  "permissions": ["downloads", "tabs", "http://127.0.0.1/*"],
-  "background": { "scripts": ["config.js", "bg.js"] },
+  "permissions": ["downloads", "tabs", "<all_urls>", "http://127.0.0.1/*"],
+  "background": { "scripts": ["config.js", "availability-core.js", "bg.js"] },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["availability-core.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "browser_action": {
     "default_title": "__MSG_actionTitle__",
     "default_icon": "icon.svg"

@@ -26,6 +26,7 @@ type browserCard struct {
 	changed  bool // настройки менялись, пока браузер открыт
 	card     *widget.Card
 	clearBtn map[string]*widget.Button
+	avail    *availabilityControls
 }
 
 func newBrowserCard(svc *app.Services, win fyne.Window, notify func(string)) *browserCard {
@@ -61,10 +62,13 @@ func newBrowserCard(svc *app.Services, win fyne.Window, notify func(string)) *br
 	form := widget.NewForm(
 		widget.NewFormItem(i18n.T("browser.home"), container.NewVBox(c.home, c.homeErr)),
 	)
+	availSection, avail := newAvailabilitySection(st)
+	c.avail = avail
 	c.card = widget.NewCard(i18n.T("browser.title"), "", container.NewVBox(
 		cardNote(i18n.T("browser.note")),
 		form, c.restart, container.NewGridWithColumns(2, search, addons),
 		c.clearBtn[browser.ClearCookies], c.clearBtn[browser.ClearHistory],
+		availSection,
 	))
 	return c
 }

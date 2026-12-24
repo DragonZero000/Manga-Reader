@@ -64,6 +64,21 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    // Встроенный WebExtension Android собирается из общего content-скрипта
+    // (internal/browser/ext) и Android-обвязки (src/main/webext); готовое
+    // расширение попадает в assets APK: extensions/mangareader/ (задача ниже).
+}
+
+val copyWebExtension = tasks.register<Copy>("copyWebExtension") {
+    from(rootProject.file("../internal/browser/ext/availability-core.js"))
+    from(rootProject.file("../internal/browser/ext/content.js"))
+    from(layout.projectDirectory.dir("src/main/webext"))
+    into(layout.projectDirectory.dir("src/main/assets/extensions/mangareader"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(copyWebExtension)
 }
 
 // встроенный браузер: GeckoView (движок Firefox), release-канал.

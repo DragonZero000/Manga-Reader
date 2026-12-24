@@ -95,6 +95,7 @@ func (s *Source) Refresh(k model.Key) (model.Gallery, error) {
 	if err := s.index.Upsert(context.Background(), g); err != nil {
 		return g, fmt.Errorf("index: %s: %w", k, err)
 	}
+	s.changed()
 	return g, nil
 }
 
@@ -132,5 +133,6 @@ func (s *Source) Reindex(ctx context.Context) error {
 			return fmt.Errorf("index: %s: %w", g.Key, err)
 		}
 	}
+	s.changed()
 	return nil
 }

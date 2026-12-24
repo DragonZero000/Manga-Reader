@@ -1,12 +1,14 @@
 package screens
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2/test"
 
 	"mangareader/internal/app"
+	"mangareader/internal/browser"
 	"mangareader/internal/i18n"
 	"mangareader/internal/library"
 	"mangareader/internal/model"
@@ -95,6 +97,65 @@ func TestStatsToggleSetting(t *testing.T) {
 	app.SetStatsEnabled(st, true)
 	if !mk().StatsCheck().Checked {
 		t.Fatal("включённая настройка не отразилась в галочке")
+	}
+}
+
+// Блок «Обозначение наличия» в карточке браузера: значения по умолчанию,
+// сохранение изменений сразу и без требования перезапуска браузера.
+func TestAvailabilitySettingsCard(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		name := "windows"
+		if mobile {
+			name = "android"
+		}
+		t.Run(name, func(t *testing.T) {
+			i18n.Init("ru")
+			t.Cleanup(func() { i18n.Init("ru") })
+			st := storage.NewMemSettings()
+			a := test.NewTempApp(t)
+			svc := app.NewForTest(library.NewDirSource(t.TempDir(), nil), nil, st)
+			if mobile {
+				svc.MobileBrowser = true
+			} else {
+				dir := t.TempDir()
+				svc.Browser = browser.New(browser.Options{FirefoxDir: filepath.Join(dir, "none"), ProfileDir: dir, DownloadDir: dir})
+			}
+			s := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil)
+
+			if !s.AvailabilityShowCheck().Checked || !s.AvailabilityCurrentPageCheck().Checked ||
+				s.AvailabilityTitleMatchCheck().Checked {
+				t.Fatal("дефолты чекбоксов")
+			}
+			if s.AvailabilityStyleSelect().Selected != i18n.T("browser.availability.style.icon_text") ||
+				s.AvailabilityClickSelect().Selected != i18n.T("browser.availability.click.card") ||
+				s.AvailabilityBlacklistEntry().Text != "" {
+				t.Fatal("дефолты списков и поля")
+			}
+			if s.BrowserCard() == nil {
+				t.Fatal("нет карточки браузера")
+			}
+
+			s.AvailabilityShowCheck().SetChecked(false)
+			s.AvailabilityStyleSelect().SetSelected(i18n.T("browser.availability.style.icon"))
+			s.AvailabilityCurrentPageCheck().SetChecked(false)
+			s.AvailabilityTitleMatchCheck().SetChecked(true)
+			s.AvailabilityClickSelect().SetSelected(i18n.T("browser.availability.click.app"))
+			s.AvailabilityBlacklistEntry().SetText("site.example\nhttps://sub.example.org/x")
+
+			if app.BrowserAvailabilityShow(st) || app.BrowserAvailabilityStyle(st) != app.AvailabilityStyleIcon ||
+				app.BrowserAvailabilityCurrentPage(st) || !app.BrowserAvailabilityTitleMatch(st) ||
+				app.BrowserAvailabilityClick(st) != app.AvailabilityClickApp ||
+				app.BrowserAvailabilityBlacklist(st) != "site.example\nhttps://sub.example.org/x" {
+				t.Fatalf("изменения не сохранены: %+v", app.AvailabilitySettings(st))
+			}
+			// перезапуск экрана: значения из настроек
+			s2 := NewSettings(a, a.NewWindow("t"), svc, func(string) {}, nil, nil, nil, nil, nil)
+			if s2.AvailabilityShowCheck().Checked || s2.AvailabilityStyleSelect().Selected != i18n.T("browser.availability.style.icon") ||
+				s2.AvailabilityCurrentPageCheck().Checked || !s2.AvailabilityTitleMatchCheck().Checked ||
+				s2.AvailabilityClickSelect().Selected != i18n.T("browser.availability.click.app") {
+				t.Fatal("значения не восстановлены после пересоздания экрана")
+			}
+		})
 	}
 }
 

@@ -1,12 +1,14 @@
 package io.github.mangareader.app.browser
 
 import io.github.mangareader.app.R
+import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import java.lang.ref.WeakReference
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
@@ -113,6 +115,38 @@ object BrowserEngine {
     lateinit var bookmarks: BookmarkStore
         private set
 
+    /** Текущий экран браузера (для вывода приложения на передний план из моста). */
+    @Volatile
+    var hostActivity: WeakReference<Activity>? = null
+
+    // Готовность встроенного расширения обозначения наличия: до неё не создаём
+    // вкладки, чтобы content script применился к первой же загруженной странице.
+    @Volatile
+    private var availabilityReady = false
+    private val availabilityActions = mutableListOf<() -> Unit>()
+
+    /** Выполнить action (на главном потоке), когда расширение будет готово. */
+    fun whenAvailabilityReady(action: () -> Unit) {
+        var runNow = false
+        synchronized(availabilityActions) {
+            if (availabilityReady) runNow = true else availabilityActions.add(action)
+        }
+        if (runNow) main.post { runCatching { action() } }
+    }
+
+    private fun markAvailabilityReady() {
+        val actions: List<() -> Unit>
+        synchronized(availabilityActions) {
+            if (availabilityReady) return
+            availabilityReady = true
+            actions = availabilityActions.toList()
+            availabilityActions.clear()
+        }
+        for (action in actions) {
+            main.post { runCatching { action() } }
+        }
+    }
+
     val tabs = mutableListOf<Tab>()
     var active = -1
         private set
@@ -126,6 +160,7 @@ object BrowserEngine {
     fun init(ctx: Context) {
         if (runtime != null) return
         app = ctx.applicationContext
+        AvailabilityBridge.init(app)
         bookmarks = BookmarkStore(app)
         val rt = GeckoRuntime.create(
             app,
@@ -155,6 +190,25 @@ object BrowserEngine {
                 return result
             }
         })
+        // Встроенное расширение обозначения наличия (assets/extensions/mangareader):
+        // ставится без подтверждений пользователя; сообщения content-скрипта
+        // (runtime.sendNativeMessage) принимает AvailabilityBridge.
+        ext.ensureBuiltIn(
+            "resource://android/assets/extensions/mangareader/",
+            AvailabilityBridge.EXTENSION_ID,
+        ).accept(
+            { extension ->
+                if (extension != null) {
+                    extension.setMessageDelegate(AvailabilityBridge.delegate, AvailabilityBridge.NATIVE_APP)
+                    Log.i(TAG, "availability extension ready: ${extension.id}")
+                }
+                markAvailabilityReady()
+            },
+            { t ->
+                Log.w(TAG, "availability extension was not installed", t)
+                markAvailabilityReady()
+            },
+        )
     }
 
     fun runtime(): GeckoRuntime = runtime ?: error("BrowserEngine.init was not called")
@@ -409,6 +463,11 @@ object BrowserEngine {
             override fun onProgressChange(session: GeckoSession, progress: Int) {
                 if (session !== tab.session) return
                 tab.progress = progress
+                listener?.onTabUpdated(tab)
+            }
+
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                if (session !== tab.session) return
                 listener?.onTabUpdated(tab)
             }
 

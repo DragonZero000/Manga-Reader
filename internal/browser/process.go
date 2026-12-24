@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"mangareader/internal/availability"
 )
 
 // ErrUnsupported — встроенный браузер есть только на Windows.
@@ -69,6 +71,10 @@ type Browser struct {
 	before   []string  // подключи Installer в реестре до запуска (nil — неизвестны)
 	started  time.Time // когда запущен браузер (этим приложением)
 	bridge   *Bridge   // мост к расширению на время сеанса браузера
+	// avail, onOpenWork — обозначение наличия для моста (см. SetAvailability,
+	// SetOpenWorkHandler).
+	avail      *availability.Service
+	onOpenWork func(key string)
 }
 
 // New создаёт браузер; ничего не запускает.
@@ -87,6 +93,22 @@ func (b *Browser) SetHandlers(onDownload func(relPath string), onShow func()) {
 func (b *Browser) SetOnState(f func(running bool)) {
 	b.mu.Lock()
 	b.opt.OnState = f
+	b.mu.Unlock()
+}
+
+// SetAvailability задаёт индекс и настройки обозначения наличия для моста
+// расширения (до запуска браузера).
+func (b *Browser) SetAvailability(svc *availability.Service) {
+	b.mu.Lock()
+	b.avail = svc
+	b.mu.Unlock()
+}
+
+// SetOpenWorkHandler задаёт обработчик открытия карточки произведения по
+// ключу из расширения (вызывается из горутины моста, до запуска браузера).
+func (b *Browser) SetOpenWorkHandler(f func(key string)) {
+	b.mu.Lock()
+	b.onOpenWork = f
 	b.mu.Unlock()
 }
 
@@ -113,6 +135,17 @@ func (b *Browser) SetOwner(hwnd uintptr) {
 	b.mu.Lock()
 	b.owner = hwnd
 	b.mu.Unlock()
+}
+
+// BringToFront выводит главное окно приложения (владелец окон браузера) на
+// передний план; на платформах без встроенного браузера — ничего не делает.
+func (b *Browser) BringToFront() {
+	b.mu.Lock()
+	owner := b.owner
+	b.mu.Unlock()
+	if supported && owner != 0 {
+		foreground(owner)
+	}
 }
 
 // Running — открыто хотя бы одно окно браузера или жив его процесс.
@@ -205,7 +238,15 @@ func (b *Browser) startBridge() (port int, token string) {
 				f()
 			}
 		}
-		br, err := NewBridge(b.opt.DownloadDir, onDownload, onShow)
+		onOpenWork := func(key string) {
+			b.mu.Lock()
+			f := b.onOpenWork
+			b.mu.Unlock()
+			if f != nil {
+				f(key)
+			}
+		}
+		br, err := NewBridgeWithAvailability(b.opt.DownloadDir, onDownload, onShow, b.avail, onOpenWork)
 		if err != nil {
 			log.Printf("browser: extension bridge: %v", err)
 			return 0, ""

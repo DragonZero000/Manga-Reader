@@ -81,4 +81,6 @@
     <string name="clip_link">Ссылка</string>
     <string name="clip_image">Изображение</string>
     <string name="clip_selection">Текст</string>
+    <string name="availability_in_library">В библиотеке</string>
+    <string name="availability_not_in_library">Нет в библиотеке</string>
 </resources>

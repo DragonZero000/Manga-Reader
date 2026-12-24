@@ -18,6 +18,7 @@ func TestServicePackagesHaveNoWidgets(t *testing.T) {
 		"mangareader/internal/appversion",
 		"mangareader/internal/paths",
 		"mangareader/internal/model",
+		"mangareader/internal/availability",
 		"mangareader/internal/search",
 		"mangareader/internal/app",
 		"mangareader/internal/library",

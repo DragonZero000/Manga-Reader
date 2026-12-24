@@ -81,4 +81,6 @@
     <string name="clip_link">Link</string>
     <string name="clip_image">Image</string>
     <string name="clip_selection">Text</string>
+    <string name="availability_in_library">In library</string>
+    <string name="availability_not_in_library">Not in library</string>
 </resources>

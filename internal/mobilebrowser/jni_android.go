@@ -66,6 +66,33 @@ func goMbDownloaded(rel *C.uint16_t, relLen C.int, page *C.uint16_t, pageLen C.i
 	downloaded(utf16String(rel, relLen), utf16String(page, pageLen))
 }
 
+// goMbAvailabilityState / goMbAvailabilityWorks / goMbAvailabilityPage /
+// goMbAvailabilityOpen вызываются из GoBridge (Kotlin) через JNI-обёртки в
+// jni_android.c; строки — UTF-8 JSON, память освобождает C-обёртка.
+//
+//export goMbAvailabilityState
+func goMbAvailabilityState() *C.char {
+	return C.CString(AvailabilityStateJSON())
+}
+
+//export goMbAvailabilityWorks
+func goMbAvailabilityWorks() *C.char {
+	return C.CString(AvailabilityWorksJSON())
+}
+
+//export goMbAvailabilityPage
+func goMbAvailabilityPage(url *C.char) *C.char {
+	return C.CString(AvailabilityPageJSON(C.GoString(url)))
+}
+
+//export goMbAvailabilityOpen
+func goMbAvailabilityOpen(key *C.char) C.int {
+	if err := AvailabilityOpen(C.GoString(key)); err != nil {
+		return 0
+	}
+	return 1
+}
+
 func utf16String(p *C.uint16_t, n C.int) string {
 	if p == nil || n <= 0 {
 		return ""

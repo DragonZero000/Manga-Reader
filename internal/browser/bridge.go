@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mangareader/internal/availability"
 	"mangareader/internal/model"
 	"mangareader/internal/storage"
 )
@@ -23,8 +24,9 @@ const maxBridgeBody = 64 << 10
 const tokenHeader = "X-MangaReader-Token"
 
 // Bridge — HTTP-сервер на 127.0.0.1, через который встроенное расширение
-// сообщает приложению о загрузках и нажатии «MangaReader». Запросы без
-// токена текущего запуска отклоняются.
+// сообщает приложению о загрузках, нажатии «MangaReader» и запрашивает
+// обозначение наличия произведений. Запросы без токена текущего запуска
+// отклоняются.
 type Bridge struct {
 	ln          net.Listener
 	srv         *http.Server
@@ -32,6 +34,8 @@ type Bridge struct {
 	downloadDir string
 	onDownload  func(relPath string)
 	onShow      func()
+	avail       *availability.Service
+	onOpenWork  func(key string)
 }
 
 // NewBridge запускает мост. onDownload получает путь скачанного файла
@@ -39,6 +43,13 @@ type Bridge struct {
 // страницы; onShow — нажатие «MangaReader». Колбэки вызываются из горутин
 // сервера.
 func NewBridge(downloadDir string, onDownload func(relPath string), onShow func()) (*Bridge, error) {
+	return NewBridgeWithAvailability(downloadDir, onDownload, onShow, nil, nil)
+}
+
+// NewBridgeWithAvailability запускает мост с маршрутами обозначения наличия:
+// avail — индекс и настройки, onOpenWork(key) вызывается для произведения из
+// текущего индекса при POST /availability/open.
+func NewBridgeWithAvailability(downloadDir string, onDownload func(relPath string), onShow func(), avail *availability.Service, onOpenWork func(key string)) (*Bridge, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
@@ -48,10 +59,16 @@ func NewBridge(downloadDir string, onDownload func(relPath string), onShow func(
 		ln.Close()
 		return nil, err
 	}
-	b := &Bridge{ln: ln, token: hex.EncodeToString(raw), downloadDir: downloadDir, onDownload: onDownload, onShow: onShow}
+	b := &Bridge{
+		ln: ln, token: hex.EncodeToString(raw), downloadDir: downloadDir,
+		onDownload: onDownload, onShow: onShow, avail: avail, onOpenWork: onOpenWork,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /download", b.download)
 	mux.HandleFunc("POST /show", b.show)
+	mux.HandleFunc("GET /availability/state", b.availabilityState)
+	mux.HandleFunc("GET /availability/works", b.availabilityWorks)
+	mux.HandleFunc("POST /availability/open", b.availabilityOpen)
 	b.srv = &http.Server{Handler: b.auth(mux)}
 	go b.srv.Serve(ln)
 	return b, nil
@@ -109,6 +126,59 @@ func (b *Bridge) show(w http.ResponseWriter, r *http.Request) {
 	io.Copy(io.Discard, r.Body)
 	if b.onShow != nil {
 		b.onShow()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeJSON отправляет JSON-ответ с типом содержимого.
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("browser: bridge response: %v", err)
+	}
+}
+
+// availabilityState: версия индекса и актуальные настройки обозначения
+// наличия (читаются из сервиса на каждый запрос — без перезапуска браузера).
+func (b *Bridge) availabilityState(w http.ResponseWriter, r *http.Request) {
+	if b.avail == nil {
+		http.Error(w, "availability is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, b.avail.State())
+}
+
+// availabilityWorks: компактный снимок индекса (нормализованные URL и
+// названия произведений текущей библиотеки с ключами и заголовками).
+func (b *Bridge) availabilityWorks(w http.ResponseWriter, r *http.Request) {
+	if b.avail == nil {
+		http.Error(w, "availability is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, b.avail.Works())
+}
+
+// availabilityOpen: {"key": "..."} — открыть карточку произведения из
+// текущего индекса. Неизвестный ключ отклоняется без вызова колбэка.
+func (b *Bridge) availabilityOpen(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Key string `json:"key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Key) == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if b.avail == nil {
+		http.Error(w, "availability is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	entry, ok := b.avail.OpenTarget(req.Key)
+	if !ok {
+		http.Error(w, "unknown work", http.StatusNotFound)
+		return
+	}
+	if b.onOpenWork != nil {
+		b.onOpenWork(entry.Key)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

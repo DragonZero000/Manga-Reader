@@ -43,6 +43,7 @@ FyneApp.toml         app metadata and the single source of the version
 | `internal/search` | Search fields, query parsing, `Query`, the `Index` interface and the in-memory index |
 | `internal/stats` | Library statistics over a list of galleries with no widgets: totals, tag tops, page and size buckets, years, growth, quality, and the search query behind each row |
 | `internal/problems` | The list of library errors and their seen status |
+| `internal/availability` | Library availability for the built-in browser: normalized page URLs and titles, site blacklist, a thread-safe index snapshot and its settings (`browser.availability.*`) |
 | `internal/thumbs` | Cover thumbnails: background decoding, downscaling, in-memory cache |
 | `internal/pages` | Prioritized page loading for the reader and display geometry |
 | `internal/browser` | Windows built-in browser: Firefox profile, bridge extension, launching, window attachment, registry cleanup |
@@ -188,6 +189,8 @@ MangaReader ──launch──▶ firefox.exe -profile browser\profile
 - `tools/fetch-firefox` unpacks the Firefox ESR installer (`/ExtractDir`) into `browser\firefox`; the version and SHA-256 are pinned in code.
 - On every start the app rewrites `browser\profile\user.js` (downloads folder = library folder, updates and telemetry off, dark theme) and rebuilds the `bridge@mangareader.app.xpi` extension from `internal/browser/ext`.
 - The extension tells the app the address of the page a download started from, over `127.0.0.1` with a one-time token; the app writes it to the file's `:mangareader.source` NTFS stream.
+- **Library availability.** `internal/availability` builds a thread-safe index from the current `library.Source` galleries (normalized `SourceURL` → key, normalized `Title`/`AltTitle` → key, display titles; orphan `user.db` records never enter it) and rebuilds it after every library list change (`Source.SetChangeHook`), keeping a monotonically increasing version and reading `browser.availability.*` settings from `storage.Settings` on every request. The bridge (`internal/browser/bridge.go`) exposes token-protected `GET /availability/state`, `GET /availability/works` and `POST /availability/open` (unknown keys are rejected; the open callback runs through `fyne.Do`, opens the work card in the shell and foregrounds the main window).
+- The extension (`internal/browser/ext`) contains the shared `availability-core.js` (URL/title normalization, page marks in Shadow DOM, MutationObserver and SPA polling, current-page plate, blacklist, settings update, pause on hidden tabs), `content.js` (thin `runtime.sendMessage` transport) and `bg.js` (bridge polling/cache by version, `browserAction` badge for the active tab, click action, minimizing the window and calling `/availability/open` or `/show`). The manifest requests `<all_urls>` and declares the content script on `<all_urls>`.
 - The Firefox window is found by process and gets the app window as its owner (Win32): on top of the app, minimized with it, no taskbar button.
 - After the browser closes, Firefox's service values under `HKCU\Software\Mozilla\Firefox` that belong to the built-in instance are removed.
 
@@ -195,7 +198,9 @@ MangaReader ──launch──▶ firefox.exe -profile browser\profile
 
 - GeckoView is added in `android/app/build.gradle.kts`; browser screens are Kotlin in `android/app/src/main/kotlin/io/github/mangareader/app/browser/` (`BrowserActivity`, `BrowserEngine`, `DownloadManager`, `DownloadService` and others).
 - Go calls Kotlin and receives events via JNI (`internal/mobilebrowser`, `GoBridge.kt`): open the browser, clear data, report a download (path and page address).
+- **Library availability.** The Gradle task `copyWebExtension` packs the shared `availability-core.js` and `content.js` together with the Android manifest and `bg-native.js` into APK assets (`assets/extensions/mangareader/`). `BrowserEngine.init` installs it as a built-in extension (`ensureBuiltIn`) without user prompts and sets `AvailabilityBridge` as its `WebExtension.MessageDelegate`; the background script forwards `runtime.sendMessage` messages through `runtime.sendNativeMessage` to Kotlin. `AvailabilityBridge` calls Go via new JNI functions (`GoBridge.nativeAvailabilityState/Works/Page/Open` → `internal/mobilebrowser`), runs calls off the UI thread and brings `GoNativeActivity` to the front. The native `BrowserToolbar` shows the availability icon whenever the feature is active for the page and the site is not blacklisted (filled on a URL match, outlined otherwise; hidden when disabled or blacklisted), and `BrowserActivity` shows a floating plate over GeckoView only on a URL match; both are refreshed on location/page-stop/tab changes and by a one-second poll through `AvailabilityPageJSON` (URL match only, `visible`/`show`, `show`, `current_page` and blacklist applied; title matching is not used for the current page). Content-script settings and marks update live via the same Go index and settings.
 - Downloads are written to the chosen SAF folder by `DownloadService` (a foreground service with a notification), as `name.part` while downloading.
+- No new third-party dependencies were added: the extension uses the already shipped Firefox and GeckoView WebExtension APIs, so `THIRD_PARTY_NOTICES.md` does not change.
 
 ## Version, build and CI
 

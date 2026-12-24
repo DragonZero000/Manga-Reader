@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"mangareader/internal/availability"
 	"mangareader/internal/browser"
 	"mangareader/internal/catalog"
 	"mangareader/internal/i18n"
@@ -41,6 +42,9 @@ type Services struct {
 	Settings storage.Settings
 	// Catalog — каталог библиотеки (library.db); nil — недоступен, всё в памяти.
 	Catalog *catalog.Catalog
+	// Availability — индекс и настройки обозначения наличия произведений
+	// библиотеки во встроенном браузере (Windows и Android).
+	Availability *availability.Service
 	// Cached — библиотека из каталога на момент запуска (до сканирования).
 	Cached  library.ScanResult
 	Index   search.Index
@@ -114,6 +118,134 @@ func SetBrowserSwipeUp(s storage.Settings, on bool) {
 		v = "1"
 	}
 	s.SetString(KeyBrowserSwipeUp, v)
+}
+
+// Настройки обозначения наличия произведений библиотеки во встроенном браузере.
+const (
+	// KeyBrowserAvailabilityShow — показывать ли обозначения («1» по умолчанию).
+	KeyBrowserAvailabilityShow = "browser.availability.show"
+	// KeyBrowserAvailabilityStyle — вид обозначения: AvailabilityStyleIconText
+	// («значок + подпись», по умолчанию) или AvailabilityStyleIcon.
+	KeyBrowserAvailabilityStyle = "browser.availability.style"
+	// KeyBrowserAvailabilityCurrentPage — плашка и бейдж текущей страницы
+	// («1» по умолчанию).
+	KeyBrowserAvailabilityCurrentPage = "browser.availability.current_page"
+	// KeyBrowserAvailabilityTitleMatch — сопоставление по названию, если нет
+	// ссылки («0» по умолчанию).
+	KeyBrowserAvailabilityTitleMatch = "browser.availability.title_match"
+	// KeyBrowserAvailabilityClick — действие клика: AvailabilityClickCard
+	// (открыть карточку произведения, по умолчанию) или AvailabilityClickApp.
+	KeyBrowserAvailabilityClick = "browser.availability.click"
+	// KeyBrowserAvailabilityBlacklist — сайты без обозначения (домены через
+	// пробел или перевод строки).
+	KeyBrowserAvailabilityBlacklist = "browser.availability.blacklist"
+
+	AvailabilityStyleIconText = availability.StyleIconText
+	AvailabilityStyleIcon     = availability.StyleIcon
+	AvailabilityClickCard     = availability.ClickCard
+	AvailabilityClickApp      = availability.ClickApp
+)
+
+// BrowserAvailabilityShow — показывать ли обозначение наличия; отсутствующее
+// или неизвестное значение — включено.
+func BrowserAvailabilityShow(s storage.Settings) bool {
+	return s.String(KeyBrowserAvailabilityShow, "1") != "0"
+}
+
+// SetBrowserAvailabilityShow сохраняет настройку показа обозначений.
+func SetBrowserAvailabilityShow(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeyBrowserAvailabilityShow, v)
+}
+
+// BrowserAvailabilityStyle — вид обозначения; неизвестное значение — значок
+// с подписью.
+func BrowserAvailabilityStyle(s storage.Settings) string {
+	if s.String(KeyBrowserAvailabilityStyle, "") == AvailabilityStyleIcon {
+		return AvailabilityStyleIcon
+	}
+	return AvailabilityStyleIconText
+}
+
+// SetBrowserAvailabilityStyle сохраняет вид обозначения.
+func SetBrowserAvailabilityStyle(s storage.Settings, style string) {
+	if style != AvailabilityStyleIcon {
+		style = AvailabilityStyleIconText
+	}
+	s.SetString(KeyBrowserAvailabilityStyle, style)
+}
+
+// BrowserAvailabilityCurrentPage — показывать ли плашку и бейдж текущей
+// страницы; отсутствующее или неизвестное значение — включено.
+func BrowserAvailabilityCurrentPage(s storage.Settings) bool {
+	return s.String(KeyBrowserAvailabilityCurrentPage, "1") != "0"
+}
+
+// SetBrowserAvailabilityCurrentPage сохраняет настройку плашки и бейджа.
+func SetBrowserAvailabilityCurrentPage(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeyBrowserAvailabilityCurrentPage, v)
+}
+
+// BrowserAvailabilityTitleMatch — сопоставлять ли по названию; по умолчанию
+// выключено.
+func BrowserAvailabilityTitleMatch(s storage.Settings) bool {
+	return s.String(KeyBrowserAvailabilityTitleMatch, "0") == "1"
+}
+
+// SetBrowserAvailabilityTitleMatch сохраняет настройку сопоставления по названию.
+func SetBrowserAvailabilityTitleMatch(s storage.Settings, on bool) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	s.SetString(KeyBrowserAvailabilityTitleMatch, v)
+}
+
+// BrowserAvailabilityClick — действие клика по обозначению; неизвестное
+// значение — открыть карточку произведения.
+func BrowserAvailabilityClick(s storage.Settings) string {
+	if s.String(KeyBrowserAvailabilityClick, "") == AvailabilityClickApp {
+		return AvailabilityClickApp
+	}
+	return AvailabilityClickCard
+}
+
+// SetBrowserAvailabilityClick сохраняет действие клика.
+func SetBrowserAvailabilityClick(s storage.Settings, action string) {
+	if action != AvailabilityClickApp {
+		action = AvailabilityClickCard
+	}
+	s.SetString(KeyBrowserAvailabilityClick, action)
+}
+
+// BrowserAvailabilityBlacklist — текст списка «Сайты без обозначения».
+func BrowserAvailabilityBlacklist(s storage.Settings) string {
+	return s.String(KeyBrowserAvailabilityBlacklist, "")
+}
+
+// SetBrowserAvailabilityBlacklist сохраняет список сайтов без обозначения.
+func SetBrowserAvailabilityBlacklist(s storage.Settings, list string) {
+	s.SetString(KeyBrowserAvailabilityBlacklist, list)
+}
+
+// AvailabilitySettings собирает снимок настроек обозначения наличия из Settings.
+func AvailabilitySettings(s storage.Settings) availability.Settings {
+	return availability.Settings{
+		Show:        BrowserAvailabilityShow(s),
+		Style:       BrowserAvailabilityStyle(s),
+		CurrentPage: BrowserAvailabilityCurrentPage(s),
+		TitleMatch:  BrowserAvailabilityTitleMatch(s),
+		Click:       BrowserAvailabilityClick(s),
+		Blacklist:   BrowserAvailabilityBlacklist(s),
+		Label:       i18n.T("browser.availability.in_library"),
+	}.Normalized()
 }
 
 // Режим запуска поиска.
@@ -546,6 +678,7 @@ func newServices(version string, st storage.Storage, settings storage.Settings, 
 		s.Library.SetSolidCache(sc)
 	}
 	s.Thumbs = thumbs.New(s.Library.OpenPage, tc.limit, tc.workers)
+	s.initAvailability()
 	if tc.dir != "" {
 		s.covers = thumbs.NewDirStore(tc.dir)
 		s.Thumbs.SetStore(s.covers)
@@ -559,10 +692,34 @@ func newServices(version string, st storage.Storage, settings storage.Settings, 
 	return s
 }
 
+// initAvailability подключает индекс обозначения наличия к настройкам и
+// изменениям списка галерей библиотеки.
+func (s *Services) initAvailability() {
+	s.Availability = availability.NewService()
+	s.Availability.SetSettingsProvider(func() availability.Settings {
+		return AvailabilitySettings(s.Settings)
+	})
+	if s.Library != nil {
+		s.Library.SetChangeHook(s.SyncAvailability)
+		s.SyncAvailability()
+	}
+}
+
+// SyncAvailability перестраивает индекс наличия из текущего списка галерей
+// библиотеки. Вызывается после каждого изменения списка.
+func (s *Services) SyncAvailability() {
+	if s.Availability == nil || s.Library == nil {
+		return
+	}
+	s.Availability.Update(s.Library.Galleries())
+}
+
 // NewForTest — сервисы над готовым источником (для тестов UI).
 func NewForTest(src *library.Source, idx search.Index, settings storage.Settings) *Services {
-	return &Services{Version: "test", Settings: settings, Index: idx, Library: src,
+	s := &Services{Version: "test", Settings: settings, Index: idx, Library: src,
 		Thumbs: thumbs.New(src.OpenPage, 1<<20, 1), Problems: problems.New(settings)}
+	s.initAvailability()
+	return s
 }
 
 // NewForTestWithUserData — NewForTest с пользовательскими данными store
@@ -604,6 +761,7 @@ func (s *Services) OnDownloaded(rel, page string) {
 		}
 	}
 	s.Library.Invalidate(rel)
+	s.SyncAvailability()
 }
 
 // PruneLinks удаляет адреса файлов, которых больше нет в папке библиотеки.

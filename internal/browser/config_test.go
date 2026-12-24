@@ -122,7 +122,7 @@ func TestExtension(t *testing.T) {
 		rc.Close()
 		files[f.Name] = string(b)
 	}
-	for _, name := range []string{"manifest.json", "bg.js", "icon.svg", "config.js", "_locales/en/messages.json", "_locales/ru/messages.json"} {
+	for _, name := range []string{"manifest.json", "bg.js", "availability-core.js", "content.js", "icon.svg", "config.js", "_locales/en/messages.json", "_locales/ru/messages.json"} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("в архиве нет %s", name)
 		}
@@ -131,12 +131,49 @@ func TestExtension(t *testing.T) {
 		t.Errorf("config.js: %s", files["config.js"])
 	}
 	var m struct {
+		Permissions     []string `json:"permissions"`
+		ContentScripts  []struct {
+			Matches []string `json:"matches"`
+			JS      []string `json:"js"`
+		} `json:"content_scripts"`
+		Background struct {
+			Scripts []string `json:"scripts"`
+		} `json:"background"`
 		BrowserSpecificSettings struct {
 			Gecko struct{ ID string } `json:"gecko"`
 		} `json:"browser_specific_settings"`
 	}
-	if err := json.Unmarshal([]byte(files["manifest.json"]), &m); err != nil || m.BrowserSpecificSettings.Gecko.ID != ExtensionID {
-		t.Errorf("manifest: %v %+v", err, m)
+	if err := json.Unmarshal([]byte(files["manifest.json"]), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.BrowserSpecificSettings.Gecko.ID != ExtensionID {
+		t.Errorf("id расширения: %q", m.BrowserSpecificSettings.Gecko.ID)
+	}
+	hasAllURLs := false
+	for _, p := range m.Permissions {
+		if p == "<all_urls>" {
+			hasAllURLs = true
+		}
+	}
+	if !hasAllURLs {
+		t.Errorf("в manifest нет разрешения <all_urls>: %v", m.Permissions)
+	}
+	if len(m.ContentScripts) != 1 || len(m.ContentScripts[0].Matches) != 1 || m.ContentScripts[0].Matches[0] != "<all_urls>" {
+		t.Errorf("content_scripts: %+v", m.ContentScripts)
+	} else if len(m.ContentScripts[0].JS) != 2 || m.ContentScripts[0].JS[0] != "availability-core.js" || m.ContentScripts[0].JS[1] != "content.js" {
+		t.Errorf("скрипты content_scripts: %v", m.ContentScripts[0].JS)
+	}
+	hasCore, hasBg := false, false
+	for _, s := range m.Background.Scripts {
+		if s == "availability-core.js" {
+			hasCore = true
+		}
+		if s == "bg.js" {
+			hasBg = true
+		}
+	}
+	if !hasCore || !hasBg {
+		t.Errorf("фон без availability-core.js/bg.js: %v", m.Background.Scripts)
 	}
 	if got := filepath.Base(ExtensionPath(`C:\p`)); got != "bridge@mangareader.app.xpi" {
 		t.Errorf("имя файла расширения: %s", got)
